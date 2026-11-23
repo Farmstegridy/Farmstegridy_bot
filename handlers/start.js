@@ -9,6 +9,10 @@ const { clearAllAwaitingMaps } = require('./supplier_marketplace');
 
 const pendingReferralInput = createPersistentMap('pendingReferral');
 
+function mainMenuText(user) {
+    return '🟢 <b>FARMSTEGRIDY</b>\n\n' + t(user, 'main_menu_welcome');
+}
+
 async function initStartState() {
     await pendingReferralInput.load();
 }
@@ -252,7 +256,7 @@ function setupStartHandler(bot) {
             const isLivreur = registeredUser.is_livreur;
 
             const keyboard = isLivreur ? await getLivreurMenuKeyboard(ctx, settings, registeredUser, hasActive, isAdminUser) : await getMainMenuKeyboard(ctx, settings, registeredUser, isFournisseur, isAdminUser);
-            await safeEdit(ctx, welcomeText, {
+            await safeEdit(ctx, isLivreur ? welcomeText : mainMenuText(registeredUser) + '\n\n' + welcomeText, {
                 photo: settings.welcome_photo || null,
                 ...keyboard
             });
@@ -339,7 +343,7 @@ function setupStartHandler(bot) {
         return safeEdit(ctx, text, keyboard);
     });
 
-    bot.action('set_language_menu', async (ctx) => {
+    bot.action(/^set_language_menu(_main)?$/, async (ctx) => {
         const user = ctx.state?.user || { language_code: ctx.from?.language_code || 'fr' };
         await ctx.answerCbQuery().catch(() => {});
         const text = `🌐 <b>CHOIX DE LA LANGUE / LANGUAGE CHOICE</b>\n\nChoisissez votre langue préférée :`;
@@ -348,7 +352,9 @@ function setupStartHandler(bot) {
             [Markup.button.callback('🇺🇸 English', 'set_lang_en')],
             [Markup.button.callback('🇪🇸 Español', 'set_lang_es')],
             [Markup.button.callback('🇩🇪 Deutsch', 'set_lang_de')],
-            [Markup.button.callback('◀️ Retour aux réglages', 'user_settings')]
+            [ctx.match[1]
+                ? Markup.button.callback(t(user, 'btn_back_menu', '◀️ Menu'), 'main_menu')
+                : Markup.button.callback('◀️ Retour aux réglages', 'user_settings')]
         ]);
         return safeEdit(ctx, text, keyboard);
     });
@@ -383,7 +389,7 @@ function setupStartHandler(bot) {
         const text = t(user, 'msg_client_mode', `🛒 <b>Mode Client</b>\n\nVous pouvez maintenant commander comme un client normal.`);
         const keyboard = await getMainMenuKeyboard(ctx, settings, user, isFournisseur);
         
-        await safeEdit(ctx, text, {
+        await safeEdit(ctx, mainMenuText(user) + '\n\n' + text, {
             photo: settings.welcome_photo || null,
             ...keyboard
         });
@@ -516,7 +522,7 @@ async function showMainMenu(ctx) {
         return await safeEdit(ctx, livreurText, { photo: settings.welcome_photo || null, ...keyboard });
     }
 
-    const text = t(user, 'menu_main', `📋 <b>Menu principal</b>`);
+    const text = mainMenuText(user);
     const supplier = await getSupplierByTelegramId(String(ctx.from.id));
     const isFournisseur = !!supplier;
     const keyboard = await getMainMenuKeyboard(ctx, settings, user, isFournisseur);
@@ -564,46 +570,39 @@ async function showMainMenu(ctx) {
 
 }
 
-async function getMainMenuKeyboard(ctx, settings, user, isFournisseur = false, isAdminUser = false) {
+async function getMainMenuKeyboard(ctx, settings, user, isFournisseur = false, isAdminUser) {
     if (!settings) settings = ctx.state?.settings || await getAppSettings();
+    isAdminUser ??= await isAdmin(ctx);
     const buttons = [];
 
     const baseDomain = process.env.RENDER_EXTERNAL_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : 'https://thegreenvalley-bot.onrender.com');
     const langCode = user?.data?.language || user?.language_code || 'fr';
     const catalogUrl = (settings.mini_app_url ? `${settings.mini_app_url}/catalog` : `${baseDomain}/catalog`) + `?lang=${langCode}` + `&v=${Date.now()}`;
 
-    // Ligne 1 : Commander (Gros bouton principal)
-
-    buttons.push([Markup.button.webApp(t(user, 'btn_catalog_miniapp', '✨ CATALOGUE MINI APP ✨'), catalogUrl)]);
-    
-    // Suivi commande (Uniquement si panier plein)
     const { userCarts } = require('./order_system');
     const cart = userCarts.get(`${ctx.platform}_${ctx.from.id}`) || [];
-    if (cart.length > 0) {
-        buttons.push([Markup.button.callback(`🛒 ${t(user, 'btn_cart').toUpperCase()} (${cart.length})`, 'view_cart')]);
-    }
 
-    // Ligne 2 : Panier & Mes Commandes
-    buttons.push([
-        Markup.button.callback(`${settings.ui_icon_cart || '🛒'} ${t(user, 'btn_cart', 'Panier')}`, 'view_cart'),
-        Markup.button.callback(`${settings.ui_icon_orders || '📦'} ${t(user, 'btn_orders', 'Commandes')}`, 'my_orders')
+    buttons.push(
+        [Markup.button.webApp(`🛍️ ${t(user, 'main_menu_catalog')}`, catalogUrl)],
+        [
+            Markup.button.callback(`🛒 ${t(user, 'main_menu_cart')} (${cart.length})`, 'view_cart'),
+            Markup.button.callback(`📦 ${t(user, 'main_menu_orders')}`, 'my_orders')
+        ]
+    );
+
+    const supportRow = [];
+    if (settings.enable_help_menu !== false) {
+        supportRow.push(Markup.button.callback(`💬 ${t(user, 'btn_support')}`, 'help_menu'));
+    }
+    supportRow.push(Markup.button.callback(`📱 ${t(user, 'btn_contact')}`, 'private_contact'));
+    buttons.push(supportRow, [
+        Markup.button.callback(`📢 ${t(user, 'main_menu_channel')}`, 'channel_link'),
+        Markup.button.callback(`🌐 ${t(user, 'main_menu_languages')}`, 'set_language_menu_main')
     ]);
 
-    // Ligne 3 : Aide & Contact
-    const row3 = [];
-    if (settings.enable_help_menu !== false) {
-        row3.push(Markup.button.callback(`${settings.ui_icon_support || '❓'} ${t(user, 'btn_support', 'Aide')}`, 'help_menu'));
-    }
-    row3.push(Markup.button.callback(`${settings.ui_icon_contact || '📱'} ${t(user, 'btn_contact', 'Contact')}`, 'private_contact'));
-    if (row3.length > 0) buttons.push(row3);
-
-    // Ligne 4 : Parrainage & Canal
-    const row4 = [];
     if (settings.enable_referral !== false) {
-        row4.push(Markup.button.callback(`${settings.ui_icon_profile || '🎁'} ${t(user, 'btn_referral', 'Parrain')}`, 'my_referrals'));
+        buttons.push([Markup.button.callback(`🎁 ${t(user, 'btn_referral')}`, 'my_referrals')]);
     }
-    row4.push(Markup.button.callback(`${settings.ui_icon_channel || '📢'} ${t(user, 'btn_channel', 'Canal')}`, 'channel_link'));
-    if (row4.length > 0) buttons.push(row4);
 
     // Ligne 5 : Espace Livreur / Fournisseur
     const spaces = [];
@@ -615,16 +614,15 @@ async function getMainMenuKeyboard(ctx, settings, user, isFournisseur = false, i
     }
     if (spaces.length > 0) buttons.push(spaces);
 
-    // Ligne de fin : Paramètres & Admin
-    buttons.push([Markup.button.callback(`${settings.btn_settings || '⚙️'} ${t(user, 'btn_settings', 'Réglages')}`, 'user_settings')]);
     if (user?.is_admin || isAdminUser) {
-        buttons.push([Markup.button.callback(`${settings.ui_icon_admin || '🛠'} ${t(user, 'btn_admin', 'Admin')}`, 'admin_menu')]);
+        buttons.push([Markup.button.callback(`⚙️ ${t(user, 'main_menu_admin')}`, 'admin_menu')]);
     }
 
     return Markup.inlineKeyboard(buttons);
 }
 
-async function getLivreurMenuKeyboard(ctx, settings, user, hasActiveOrders = false, isAdminUser = false) {
+async function getLivreurMenuKeyboard(ctx, settings, user, hasActiveOrders = false, isAdminUser) {
+    isAdminUser ??= await isAdmin(ctx);
     const isAvail = user?.is_available || user?.data?.is_available;
     const baseDomain = process.env.RENDER_EXTERNAL_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : 'https://thegreenvalley-bot.onrender.com');
     const langCode = user?.language_code || 'fr';
@@ -644,7 +642,7 @@ async function getLivreurMenuKeyboard(ctx, settings, user, hasActiveOrders = fal
         [Markup.button.callback(t(user, 'btn_livreur_settings', '⚙️ Réglages'), 'user_settings')]
     ];
     if (hasActiveOrders) buttons.unshift([Markup.button.callback(t(user, 'btn_active_deliveries_label', '🚚 MES LIVRAISONS EN COURS 🔥'), 'active_deliveries')]);
-    if (user?.is_admin || isAdminUser) buttons.push([Markup.button.callback(`🛠 ${t(user, 'btn_admin', 'Admin Panel')}`, 'admin_menu')]);
+    if (user?.is_admin || isAdminUser) buttons.push([Markup.button.callback(`⚙️ ${t(user, 'main_menu_admin')}`, 'admin_menu')]);
     
     return Markup.inlineKeyboard(buttons);
 }
