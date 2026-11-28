@@ -1,3 +1,4 @@
+const { deliveryChatRole, anonymousChatText } = require('../services/delivery_chat');
 const { formatOrderItems, formatDeliveryPayment } = require('../services/order_display');
 const { Markup } = require('telegraf');
 const {
@@ -1936,24 +1937,11 @@ function setupOrderSystem(bot) {
         const userId = `${ctx.platform}_${ctx.from.id}`;
 
         const order = await getOrder(orderId);
-        const count = parseInt(order?.chat_count) || 0;
-        const isLivreur = `${ctx.platform}_${ctx.from.id}` === order.livreur_id;
-
-        // Validation stricte du schéma : 1. Client -> 2. Livreur -> 3. Client ... -> 6
-        if (count >= 6) {
-            return ctx.reply(t(ctx, 'msg_b_limite_d_changes', "⚠️ <b>Limite d'échanges atteinte.</b>\n\nLe chat est clôturé (6/6)."), { parse_mode: 'HTML' });
-        }
-
-        // Tour de jeu : client envoie msg 1, livreur répond msg 2, client msg 3...
-        // Quand count est impair (1,3,5) → c'est au livreur de répondre
-        // Quand count est pair et > 0 (2,4) → c'est au client de répondre
-        const isLivreurTurn = (count % 2 === 1);
-        if (isLivreurTurn && !isLivreur) {
-            return ctx.reply(`⏳ <b>Attendez la réponse du livreur.</b> (Message ${count}/6 envoyé)`, { parse_mode: 'HTML' });
-        }
-        if (!isLivreurTurn && count > 0 && isLivreur) {
-            return ctx.reply(`⏳ <b>Attendez que le client réponde.</b> (Message ${count}/6 envoyé)`, { parse_mode: 'HTML' });
-        }
+        const role = deliveryChatRole(order, userId);
+        if (!role) return ctx.reply('Cette conversation est réservée au client et au livreur de la commande en cours.');
+        const count = Number(order.chat_count) || 0;
+        if (count >= 6) return ctx.reply('Limite d’échanges atteinte (6/6).');
+        const isLivreur = role === 'livreur';
 
         // Nettoyage des autres états
         awaitingDelayReason.delete(userId);
@@ -2618,12 +2606,11 @@ function setupOrderSystem(bot) {
                 const orderId = chatData.orderId;
                 const order = await getOrder(orderId);
                 if (order) {
-                    // SÉCURITÉ : Vérifier si la commande est toujours en cours
-                    if (order.status !== 'taken') {
-                        return await ctx.reply(t(ctx, 'msg_cette_commande_est', "❌ Cette commande est terminée ou annulée. La discussion est fermée.")).catch(() => { });
-                    }
+                    const role = deliveryChatRole(order, userId);
+                    if (!role) return ctx.reply('Cette conversation est fermée ou ne vous est pas accessible.');
+                    if ((Number(order.chat_count) || 0) >= 6) return ctx.reply('Limite d’échanges atteinte (6/6).');
 
-                    const reply = String(ctx.message.text || ctx.message.caption || '');
+                    const reply = anonymousChatText(ctx.message.text || ctx.message.caption || '');
                     let photo = null, video = null;
                     if (ctx.message.photo && ctx.message.photo.length > 0) photo = ctx.message.photo[ctx.message.photo.length - 1].file_id;
                     if (ctx.message.video) { video = ctx.message.video.file_id; }
@@ -2632,7 +2619,7 @@ function setupOrderSystem(bot) {
                     const shortId = String(orderId).slice(-5);
 
                     // Qui envoie à qui ?
-                    const isLivreur = userId === order.livreur_id;
+                    const isLivreur = role === 'livreur';
                     const targetIdRaw = isLivreur ? order.user_id : order.livreur_id;
 
                     if (!targetIdRaw) {
@@ -2641,7 +2628,6 @@ function setupOrderSystem(bot) {
 
                     const targetId = String(targetIdRaw);
                     const roleLabel = isLivreur ? "livreur" : "client";
-                    const targetLabelText = isLivreur ? "le livreur" : "au client"; // Inversé pour la logique de bouton
 
                     const extraOpts = {
                         ...Markup.inlineKeyboard([
@@ -2663,12 +2649,13 @@ function setupOrderSystem(bot) {
 
                     // Enregistrer dans l'historique de chat global
                     const { appendChatHistory } = require('../services/database');
-                    appendChatHistory(order.user_id, {
+                    const saved = await appendChatHistory(order.user_id, {
                         role: isLivreur ? 'livreur' : 'client',
                         target: isLivreur ? 'client' : 'livreur',
                         text: reply || (photo ? '(Photo)' : (video ? '(Vidéo)' : '')),
                         orderId: orderId
-                    }).catch(() => {});
+                    }).catch(() => false);
+                    if (saved) _userCache?.delete(`telegram_${String(order.user_id).replace(/^telegram_/, '')}`);
 
                     // Alerte aux admins via service central
                     const alertMsg = `💬 <b>CHAT ${roleLabel.toUpperCase()}</b>\n\n🆔 Commande : <code>#${shortId}</code>\n👤 De : ${safeHtml(ctx.from.first_name)}\n📝 Message : ${reply ? `"<i>${safeHtml(reply)}</i>"` : (photo ? '📸 Photo' : '🎥 Vidéo')}`;
@@ -2676,7 +2663,11 @@ function setupOrderSystem(bot) {
 
                     const targetRoleLabel = isLivreur ? "client" : "livreur";
                     const successIcon = settings ? (settings.ui_icon_success || '✅') : '✅';
-                    await ctx.reply(`${successIcon} Message ${newCount}/6 transmis au ${targetRoleLabel}.`).catch(() => { });
+                    const confirmation = chatMsg
+                        ? `${successIcon} Message ${newCount}/6 transmis au ${targetRoleLabel}.`
+                        : saved ? 'Message enregistré. La notification Telegram n’a pas été remise.'
+                            : 'La notification Telegram n’a pas été remise.';
+                    await ctx.reply(confirmation).catch(() => {});
                 } else {
                     await ctx.reply(t(ctx, 'msg_commande_introuvabl', "❌ Commande introuvable pour ce chat.")).catch(() => { });
                 }

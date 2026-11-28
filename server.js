@@ -1,3 +1,4 @@
+const { deliveryChatRole, anonymousChatText } = require('./services/delivery_chat');
 const { formatOrderItems, formatDeliveryPayment } = require('./services/order_display');
 const express = require('express');
 const cors = require('cors');
@@ -231,6 +232,34 @@ function createServer(port = 8080) {
         } catch (e) {
             console.error('[AUTH-TG] Error validating Telegram WebApp initData:', e);
             return false;
+        }
+    }
+
+    async function authenticateDeliveryChat(req, res, next) {
+        const initData = req.get('X-Telegram-Init-Data');
+        if (!initData) return res.status(401).json({ error: 'Ouvrez cette page depuis Telegram.' });
+
+        try {
+            const settings = await getAppSettings();
+            const token = settings?.telegram_token || process.env.BOT_TOKEN;
+            const params = new URLSearchParams(initData);
+            const authDate = Number(params.get('auth_date')) * 1000;
+            if (!verifyTelegramWebAppData(initData, token) || !authDate ||
+                authDate > Date.now() + 60000 || Date.now() - authDate > 86400000) {
+                return res.status(401).json({ error: 'Session Telegram expirée. Rouvrez la Mini App.' });
+            }
+
+            const { id } = JSON.parse(params.get('user') || '{}');
+            if (!Number.isSafeInteger(id) || id <= 0) return res.status(401).json({ error: 'Session Telegram invalide.' });
+            const telegramId = `telegram_${id}`;
+            const requestedId = req.body?.userId || req.query.userId;
+            if (requestedId && requestedId !== telegramId && requestedId !== String(id)) {
+                return res.status(403).json({ error: 'Accès refusé.' });
+            }
+            req.deliveryChatUserId = telegramId;
+            return next();
+        } catch (_) {
+            return res.status(401).json({ error: 'Session Telegram invalide.' });
         }
     }
 
@@ -1462,9 +1491,9 @@ function createServer(port = 8080) {
         }
     });
 
-    app.get('/api/user-info', async (req, res) => {
+    app.get('/api/user-info', authenticateDeliveryChat, async (req, res) => {
         try {
-            const { userId } = req.query;
+            const userId = req.deliveryChatUserId;
             const { getUser, getAppSettings } = require('./services/database');
             const user = await getUser(userId);
             const settings = await getAppSettings();
@@ -1595,11 +1624,10 @@ function createServer(port = 8080) {
         }
     });
 
-    app.get('/api/user-orders', async (req, res) => {
+    app.get('/api/user-orders', authenticateDeliveryChat, async (req, res) => {
         try {
-            const { userId } = req.query;
+            const userId = req.deliveryChatUserId;
             const { supabase } = require('./config/supabase');
-            const { activeChatHistory } = require('./handlers/order_system');
             const idRaw = String(userId).replace('telegram_', '');
             const idPrefix = `telegram_${idRaw}`;
             const { data } = await supabase.from('bot_orders')
@@ -1624,9 +1652,9 @@ function createServer(port = 8080) {
                     const lastMsg = orderMessages[orderMessages.length - 1];
                     chatHistory = {
                         count: parseInt(o.chat_count) || 0,
-                        lastMessage: lastMsg.text || lastMsg.message,
+                        lastMessage: anonymousChatText(lastMsg.text || lastMsg.message),
                         senderRole: lastMsg.role,
-                        messages: orderMessages
+                        messages: orderMessages.map(m => ({ role: m.role, ts: m.ts, text: anonymousChatText(m.text || m.message) }))
                     };
                 } else if (parseInt(o.chat_count) > 0) {
                     // Fallback si pas de messages trouvés (anciens messages sans orderId)
@@ -1839,10 +1867,14 @@ function createServer(port = 8080) {
         }
     });
 
-    app.post('/api/mini-app/trigger-chat', async (req, res) => {
+    app.post('/api/mini-app/trigger-chat', authenticateDeliveryChat, async (req, res) => {
         try {
-            const { userId, orderId } = req.body;
-            const tgId = userId.split('_')[1];
+            const { orderId } = req.body;
+            const { getOrder } = require('./services/database');
+            if (deliveryChatRole(await getOrder(orderId), req.deliveryChatUserId) !== 'client') {
+                return res.status(403).json({ error: 'Conversation indisponible.' });
+            }
+            const tgId = req.deliveryChatUserId.replace('telegram_', '');
             const bot = getBotInstance();
             if (bot) {
                 const { Markup } = require('telegraf');
@@ -1857,11 +1889,10 @@ function createServer(port = 8080) {
         }
     });
 
-    app.get('/api/livreur/orders', async (req, res) => {
+    app.get('/api/livreur/orders', authenticateDeliveryChat, async (req, res) => {
         try {
-            const { userId } = req.query;
-            const { getLivreurOrders } = require('./services/database');
-            const { activeChatHistory } = require('./handlers/order_system');
+            const userId = req.deliveryChatUserId;
+            const { getLivreurOrders, getUser } = require('./services/database');
             const { translate } = require('./services/translator');
             const targetLang = req.query.lang || 'fr';
             const orders = await getLivreurOrders(userId);
@@ -1873,12 +1904,16 @@ function createServer(port = 8080) {
                         return { ...item, name: tName };
                     }));
                 }
+                const customer = await getUser(o.user_id);
+                const messages = (customer?.data?.chat_history || []).filter(m => String(m.orderId) === String(o.id));
+                const last = messages.at(-1);
+                const { username, first_name, user_id, ...delivery } = o;
                 return {
-                    ...o,
+                    ...delivery,
                     cart,
                     items_display: formatOrderItems({ ...o, cart }),
                     payment_display: formatDeliveryPayment(o),
-                    chatHistory: activeChatHistory ? activeChatHistory.get(o.id) : null
+                    chatHistory: last ? { lastMessage: anonymousChatText(last.text || last.message), senderRole: last.role, count: Number(o.chat_count) || 0 } : null
                 };
             }));
             res.json(enriched);
@@ -1887,12 +1922,15 @@ function createServer(port = 8080) {
         }
     });
 
-    app.get('/api/livreur/history', async (req, res) => {
+    app.get('/api/livreur/history', authenticateDeliveryChat, async (req, res) => {
         try {
-            const { userId } = req.query;
+            const userId = req.deliveryChatUserId;
             const { getLivreurHistory } = require('./services/database');
             const history = await getLivreurHistory(userId);
-            res.json(history.map(order => ({ ...order, items_display: formatOrderItems(order) })));
+            res.json(history.map(order => {
+                const { username, first_name, user_id, ...delivery } = order;
+                return { ...delivery, items_display: formatOrderItems(order) };
+            }));
         } catch (e) {
             res.status(500).json({ error: e.message });
         }
@@ -1914,7 +1952,8 @@ function createServer(port = 8080) {
                         return { ...item, name: tName };
                     }));
                 }
-                return { ...o, cart, items_display: formatOrderItems({ ...o, cart }), payment_display: formatDeliveryPayment(o) };
+                const { username, first_name, user_id, ...delivery } = o;
+                return { ...delivery, cart, items_display: formatOrderItems({ ...o, cart }), payment_display: formatDeliveryPayment(o) };
             }));
             res.json(enriched);
         } catch (e) {
@@ -2048,15 +2087,16 @@ function createServer(port = 8080) {
         }
     });
 
-    app.post('/api/livreur/start-chat', async (req, res) => {
+    app.post('/api/livreur/start-chat', authenticateDeliveryChat, async (req, res) => {
         try {
-            const { userId, orderId } = req.body;
+            const { orderId } = req.body;
+            const userId = req.deliveryChatUserId;
             const { getOrder } = require('./services/database');
-            const { awaitingChatReply, activeChatHistory } = require('./handlers/order_system');
+            const { awaitingChatReply } = require('./handlers/order_system');
             const bot = getBotInstance();
 
             const order = await getOrder(orderId);
-            if (!order) return res.status(404).json({ error: 'Commande introuvable' });
+            if (deliveryChatRole(order, userId) !== 'livreur') return res.status(403).json({ error: 'Conversation indisponible.' });
 
             const count = parseInt(order.chat_count) || 0;
             if (count >= 6) {
@@ -2075,14 +2115,7 @@ function createServer(port = 8080) {
                 });
             }
 
-            const chatHist = activeChatHistory ? activeChatHistory.get(orderId) : null;
             let promptText = `💬 <b>SESSION DE CHAT (${count}/6)</b>\n\n`;
-            if (chatHist) {
-                promptText += `📜 <b>Dernier échange :</b>\n` +
-                    `👤 <b>${chatHist.senderRole === 'client' ? 'Client' : 'Livreur'} (${chatHist.senderName || ''})</b> à ${chatHist.timestamp || ''} :\n` +
-                    `"<i>${chatHist.lastMessage}</i>"\n\n`;
-            }
-
             promptText += `👉 <b>À votre tour :</b>\n` +
                 (count === 5 ? "⚠️ <i>Ceci est le dernier message de conclusion (6/6).</i>\n" : "") +
                 `Saisissez et envoyez votre message ci-dessous :`;
@@ -2101,68 +2134,56 @@ function createServer(port = 8080) {
         }
     });
 
-    app.post('/api/livreur/send-chat-message', async (req, res) => {
-        try {
-            const { userId, orderId, text } = req.body;
-            const { getOrder, incrementChatCount, appendChatHistory, getUser } = require('./services/database');
-            const { sendTelegramMessage, notifyAdmins } = require('./services/notifications');
-            const { activeChatHistory } = require('./handlers/order_system');
-            const { Markup } = require('telegraf');
-            const bot = getBotInstance();
-
-            const order = await getOrder(orderId);
-            if (!order) return res.status(404).json({ error: 'Commande introuvable' });
-
-            const count = parseInt(order.chat_count) || 0;
-            if (count >= 6) {
-                return res.status(400).json({ error: "Limite d'échanges atteinte (6/6)." });
-            }
-
-            const newCount = await incrementChatCount(orderId);
-            const shortId = String(orderId).slice(-5);
-            const targetId = order.user_id;
-
-            const livreurUser = await getUser(userId);
-            const livreurName = livreurUser?.first_name || 'Livreur';
-
-            await sendTelegramMessage(targetId,
-                `💬 <b>Message du livreur (Commande #${shortId})</b>\n\n"<i>${text}</i>"\n\n` +
-                `📊 <i>Message ${newCount}/6</i>${newCount >= 6 ? '\n⚠️ <b>Dernier échange consommé.</b>' : ''}`,
-                {
-                    ...Markup.inlineKeyboard([
-                        ...(newCount < 6 ? [[Markup.button.callback(`💬 Répondre (Tour ${newCount + 1}/6)`, `chat_livreur_${orderId}`)]] : []),
-                        [Markup.button.callback('◀️ Menu principal', 'main_menu')]
-                    ])
+    function relayDeliveryChat(expectedRole) {
+        return async (req, res) => {
+            try {
+                const { orderId, text } = req.body || {};
+                if (typeof orderId !== 'string' || typeof text !== 'string' || !text.trim() || text.length > 1500) {
+                    return res.status(400).json({ error: 'Saisissez un message de 1 à 1 500 caractères.' });
                 }
-            );
+                const { getOrder, incrementChatCount, appendChatHistory, _userCache } = require('./services/database');
+                const { sendTelegramMessage, notifyAdmins } = require('./services/notifications');
+                const { esc } = require('./services/utils');
+                const { Markup } = require('telegraf');
+                const order = await getOrder(orderId);
+                if (deliveryChatRole(order, req.deliveryChatUserId) !== expectedRole) {
+                    return res.status(403).json({ error: 'Cette conversation est réservée au client et au livreur de la commande en cours.' });
+                }
+                if ((Number(order.chat_count) || 0) >= 6) {
+                    return res.status(400).json({ error: 'Limite d’échanges atteinte (6/6).' });
+                }
 
-            const chatObj = {
-                lastMessage: text,
-                senderRole: 'livreur',
-                senderName: livreurName,
-                timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-                count: newCount
-            };
-            if (activeChatHistory) {
-                activeChatHistory.set(orderId, chatObj);
+                const fromDriver = expectedRole === 'livreur';
+                const message = anonymousChatText(text.trim());
+                const count = await incrementChatCount(orderId);
+                const shortId = esc(orderId.slice(-5));
+                const target = fromDriver ? order.user_id : order.livreur_id;
+                const buttons = count < 6 ? [[Markup.button.callback('💬 Répondre', `chat_livreur_${orderId}`)]] : [];
+                const sent = await sendTelegramMessage(target,
+                    `💬 <b>Message du ${expectedRole} · Commande #${shortId}</b>\n\n${esc(message)}`,
+                    Markup.inlineKeyboard(buttons)
+                );
+
+                const saved = await appendChatHistory(order.user_id, {
+                    role: expectedRole, target: fromDriver ? 'client' : 'livreur', text: message, orderId
+                });
+                if (saved) _userCache?.delete(`telegram_${String(order.user_id).replace(/^telegram_/, '')}`);
+                if (getBotInstance()) {
+                    notifyAdmins(getBotInstance(), `💬 <b>Chat de livraison #${shortId}</b>\n${expectedRole} : ${esc(message)}`).catch(() => {});
+                }
+                if (!sent) {
+                    return res.status(502).json({ error: saved
+                        ? 'Message enregistré. La notification Telegram n’a pas été remise.'
+                        : 'La notification Telegram n’a pas été remise.' });
+                }
+                return res.json({ success: true, chatHistory: { lastMessage: message, senderRole: expectedRole, count } });
+            } catch (_) {
+                return res.status(500).json({ error: 'La messagerie est momentanément indisponible.' });
             }
-            appendChatHistory(order.user_id, {
-                role: 'livreur',
-                target: 'client',
-                text: text,
-                orderId: orderId
-            }).catch(() => {});
+        };
+    }
 
-            if (bot) {
-                const alertMsg = `💬 <b>CHAT LIVREUR (MINI APP)</b>\n\n🆔 Commande : <code>#${shortId}</code>\n👤 De : ${livreurName}\n📝 Message : "<i>${text}</i>"`;
-                notifyAdmins(bot, alertMsg).catch(() => {});
-            }
-
-            res.json({ success: true, chatHistory: chatObj });
-        } catch (e) {
-            res.status(500).json({ error: e.message });
-        }
-    });
+    app.post('/api/livreur/send-chat-message', authenticateDeliveryChat, relayDeliveryChat('livreur'));
 
     app.post('/api/user/send-chat-message', async (req, res) => {
         try {
@@ -2206,71 +2227,7 @@ function createServer(port = 8080) {
         }
     });
 
-    app.post('/api/mini-app/send-chat-message', async (req, res) => {
-        try {
-            const { userId, orderId, text } = req.body;
-            const { getOrder, incrementChatCount, saveClientReply, getUser, appendChatHistory } = require('./services/database');
-            const { sendTelegramMessage, notifyAdmins } = require('./services/notifications');
-            const { activeChatHistory } = require('./handlers/order_system');
-            const { Markup } = require('telegraf');
-            const bot = getBotInstance();
-
-            const order = await getOrder(orderId);
-            if (!order) return res.status(404).json({ error: 'Commande introuvable' });
-
-            const count = parseInt(order.chat_count) || 0;
-            if (count >= 6) {
-                return res.status(400).json({ error: "Limite d'échanges atteinte (6/6)." });
-            }
-
-            const newCount = await incrementChatCount(orderId);
-            const shortId = String(orderId).slice(-5);
-            const targetId = order.livreur_id;
-
-            const clientUser = await getUser(userId);
-            const clientName = clientUser?.first_name || 'Client';
-
-            if (targetId) {
-                await sendTelegramMessage(targetId,
-                    `💬 <b>Message du client (Commande #${shortId})</b>\n\n"<i>${text}</i>"\n\n` +
-                    `📊 <i>Message ${newCount}/6</i>${newCount >= 6 ? '\n⚠️ <b>Dernier échange consommé.</b>' : ''}`,
-                    {
-                        ...Markup.inlineKeyboard([
-                            ...(newCount < 6 ? [[Markup.button.callback(`💬 Répondre (Tour ${newCount + 1}/6)`, `chat_livreur_${orderId}`)]] : []),
-                            [Markup.button.callback('◀️ Menu Livreur', 'livreur_menu')]
-                        ])
-                    }
-                ).catch(() => {});
-            }
-
-            const chatObj = {
-                lastMessage: text,
-                senderRole: 'client',
-                senderName: clientName,
-                timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-                count: newCount
-            };
-            if (activeChatHistory) {
-                activeChatHistory.set(orderId, chatObj);
-            }
-            saveClientReply(orderId, text).catch(() => {});
-            appendChatHistory(userId, {
-                role: 'client',
-                target: 'livreur',
-                text: text,
-                orderId: orderId
-            }).catch(() => {});
-
-            if (bot) {
-                const alertMsg = `💬 <b>CHAT CLIENT (MINI APP)</b>\n\n🆔 Commande : <code>#${shortId}</code>\n👤 De : ${clientName}\n📝 Message : "<i>${text}</i>"`;
-                notifyAdmins(bot, alertMsg).catch(() => {});
-            }
-
-            res.json({ success: true, chatHistory: chatObj });
-        } catch (e) {
-            res.status(500).json({ error: e.message });
-        }
-    });
+    app.post('/api/mini-app/send-chat-message', authenticateDeliveryChat, relayDeliveryChat('client'));
 
     app.post('/api/products/reviews', async (req, res) => {
         try {
@@ -2398,9 +2355,9 @@ function createServer(port = 8080) {
         }
     });
 
-    app.get('/api/admin-chat/history', async (req, res) => {
+    app.get('/api/admin-chat/history', authenticateDeliveryChat, async (req, res) => {
         try {
-            const { userId } = req.query;
+            const userId = req.deliveryChatUserId;
             if (!userId) return res.status(400).json({ error: 'Missing userId' });
             
             const { getUser } = require('./services/database');
@@ -2410,7 +2367,7 @@ function createServer(port = 8080) {
             // Sync memory map
             _adminChats.set(userId, messages);
             
-            res.json({ messages });
+            res.json({ messages: messages.filter(message => !message.orderId) });
         } catch (e) {
             res.status(500).json({ error: e.message });
         }

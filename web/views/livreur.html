@@ -282,7 +282,7 @@
             }
 
             try {
-                const res = await fetch(`/api/user-info?userId=telegram_${uid}&t=${Date.now()}`);
+                const res = await deliveryChatFetch(`/api/user-info?userId=telegram_${uid}&t=${Date.now()}`);
                 userInfo = await res.json();
                 
                 if (!userInfo.isLivreur && !userInfo.isAdmin) {
@@ -298,6 +298,16 @@
                 console.error(e);
                 document.getElementById('loading-screen').innerHTML = '<p style="font-weight:800; font-size:13px; color:#ff4444;">Erreur de connexion au serveur.</p>';
             }
+        }
+
+        function deliveryChatFetch(url, options = {}) {
+            return fetch(url, { ...options, headers: {
+                ...options.headers, 'X-Telegram-Init-Data': tg.initData || ''
+            }});
+        }
+
+        function escapeDeliveryChat(value) {
+            return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
 
         function switchTab(tab) {
@@ -351,7 +361,7 @@
             const uid = tg.initDataUnsafe.user.id;
             try {
                 const [activeRes, availRes] = await Promise.all([
-                    fetch(`/api/livreur/orders?userId=telegram_${uid}`),
+                    deliveryChatFetch(`/api/livreur/orders?userId=telegram_${uid}`),
                     fetch(`/api/livreur/available-orders?city=${userInfo?.currentCity || 'all'}`)
                 ]);
 
@@ -423,7 +433,7 @@
                     chatSection = `
                         <div class="chat-history-box" id="chat-box-${o.id}">
                             <span style="opacity:0.4; font-size:10px;">Dernier échange (${count}/6) :</span><br>
-                            <b style="color:${h.senderRole === 'client' ? '#00ff88' : 'var(--accent)'}">${h.senderRole === 'client' ? t('client', {default: t('client', {default: 'Client'})}) : t('you', {default: t('you', {default: 'Vous'})})} :</b> <i>${h.lastMessage}</i>
+                            <b style="color:${h.senderRole === 'client' ? '#00ff88' : 'var(--accent)'}">${h.senderRole === 'client' ? t('client', {default: t('client', {default: 'Client'})}) : t('you', {default: t('you', {default: 'Vous'})})} :</b> <i>${escapeDeliveryChat(h.lastMessage)}</i>
                         </div>
                     `;
                 } else if (count > 0) {
@@ -514,7 +524,7 @@
 
             input.disabled = true;
             try {
-                const res = await fetch('/api/livreur/send-chat-message', {
+                const res = await deliveryChatFetch('/api/livreur/send-chat-message', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -561,7 +571,7 @@
                     chatHistoryHtml = `
                         <div class="chat-history-box" id="tab-chat-box-${o.id}">
                             <span style="opacity:0.4; font-size:10px;">Dernier échange (${count}/6) :</span><br>
-                            <b style="color:${h.senderRole === 'client' ? 'var(--accent)' : '#00ff88'}">${h.senderRole === 'client' ? t('client', {default: t('client', {default: 'Client'})}) : t('you', {default: t('you', {default: 'Vous'})})} :</b> <i>${h.lastMessage}</i>
+                            <b style="color:${h.senderRole === 'client' ? 'var(--accent)' : '#00ff88'}">${h.senderRole === 'client' ? t('client', {default: t('client', {default: 'Client'})}) : t('you', {default: t('you', {default: 'Vous'})})} :</b> <i>${escapeDeliveryChat(h.lastMessage)}</i>
                         </div>
                     `;
                 } else if (count > 0) {
@@ -602,7 +612,7 @@
             if (!text) return;
             input.disabled = true;
             try {
-                const res = await fetch('/api/livreur/send-chat-message', {
+                const res = await deliveryChatFetch('/api/livreur/send-chat-message', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ userId: `telegram_${tg.initDataUnsafe.user.id}`, orderId, text })
@@ -663,7 +673,7 @@
             const uid = tg.initDataUnsafe?.user?.id;
             if (!uid) return;
             try {
-                const res = await fetch(`/api/livreur/history?userId=telegram_${uid}`);
+                const res = await deliveryChatFetch(`/api/livreur/history?userId=telegram_${uid}`);
                 const list = await res.json();
                 cont.innerHTML = list.length ? '' : '<div class="empty-state">Aucun historique de livraison disponible.</div>';
                 let total = 0;
