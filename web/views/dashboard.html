@@ -8641,13 +8641,16 @@
                     const isSystem = m.role === 'system';
                     const isLivreur = m.role === 'livreur';
                     const isClient = m.role === 'client';
+                    const escapeChat = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    const orderLabel = m.orderId ? ` · Commande #${escapeChat(String(m.orderId).slice(-5))}` : '';
+                    const messageText = m.orderId ? escapeChat(m.text) : m.text;
                     const time = new Date(m.ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
                     
                     if (isSystem) {
                         return `
                         <div style="display:flex; justify-content:center; margin-bottom:8px;">
                             <div style="background:rgba(255,255,255,0.05); color:rgba(255,255,255,0.6); padding:4px 10px; border-radius:10px; font-size:11px; text-align:center; max-width:85%;">
-                                ${m.text}
+                                ${messageText}
                                 <div style="font-size:9px; opacity:0.5; margin-top:2px;">${time}</div>
                             </div>
                         </div>
@@ -8658,8 +8661,8 @@
                         return `
                         <div style="display:flex; flex-direction:column; align-items:flex-start; margin-bottom:8px;">
                             <div style="background:rgba(255,165,0,0.15); border:1px solid rgba(255,165,0,0.3); color:#fff; padding:10px 14px; border-radius:18px 18px 18px 4px; max-width:85%; font-size:14px; line-height:1.4; word-break:break-word;">
-                                <div style="font-size:10px; font-weight:900; color:orange; margin-bottom:4px;">🚴 LIVREUR</div>
-                                ${m.text}
+                                <div style="font-size:10px; font-weight:900; color:orange; margin-bottom:4px;">🚴 Livreur${orderLabel}</div>
+                                ${messageText}
                             </div>
                             <div style="font-size:10px; opacity:0.4; margin-top:3px; padding:0 5px;">${time}</div>
                         </div>
@@ -8670,7 +8673,7 @@
                     if (m.isEphemeral) {
                         contentHtml = `<div style="font-size:12px; font-style:italic; opacity:0.8;">⏱️ Message éphémère (Masqué)</div>`;
                     } else {
-                        contentHtml = m.text ? `<div>${m.text}</div>` : '';
+                        contentHtml = m.text ? `<div>${messageText}</div>` : '';
                         if (m.audio) {
                             contentHtml += `<audio controls src="${m.audio}" style="height:30px; margin-top:5px; max-width:200px;"></audio>`;
                         }
@@ -8679,7 +8682,7 @@
                     return `
                     <div style="display:flex; flex-direction:column; align-items:${isAdmin ? 'flex-end' : 'flex-start'}; margin-bottom:8px;">
                         <div style="background:${isAdmin ? 'linear-gradient(135deg,#0096ff,#0050cc)' : 'rgba(255,255,255,0.08)'}; color:#fff; padding:10px 14px; border-radius:18px; max-width:85%; font-size:14px; line-height:1.4; word-break:break-word;">
-                            ${isClient && m.target === 'livreur' ? '<div style="font-size:10px; font-weight:900; color:rgba(255,255,255,0.5); margin-bottom:4px;">Au livreur :</div>' : ''}
+                            ${isClient && m.target === 'livreur' ? `<div style="font-size:10px; font-weight:900; color:rgba(255,255,255,0.5); margin-bottom:4px;">Client${orderLabel}</div>` : ''}
                             ${contentHtml}
                         </div>
                         <div style="font-size:10px; opacity:0.4; margin-top:3px; padding:0 5px;">${time}</div>

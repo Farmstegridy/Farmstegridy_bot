@@ -1138,14 +1138,14 @@
                     if (h) {
                         chatSection = `
                             <div class="chat-history-box" id="chat-box-${o.id}">
-                                <span style="opacity:0.4; font-size:10px;">Dernier échange (${count}/6) :</span><br>
+                                <span style="opacity:0.4; font-size:10px;">Dernier échange (${count}/${o.chatLimit || 15}) :</span><br>
                                 <b style="color:${h.senderRole === 'client' ? 'var(--accent)' : '#00ff88'}">${h.senderRole === 'client' ? t('you', {default: 'Vous'}) : t('courier', {default: 'Livreur'})} :</b> <i>${escapeDeliveryChat(h.lastMessage)}</i>
                             </div>
                         `;
                     } else if (count > 0) {
                         chatSection = `
                             <div class="chat-history-box" id="chat-box-${o.id}">
-                                <span style="opacity:0.4; font-size:10px;">Discussion entamée (${count}/6)</span>
+                                <span style="opacity:0.4; font-size:10px;">Discussion entamée (${count}/${o.chatLimit || 15})</span>
                             </div>
                         `;
                     } else {

@@ -1,4 +1,4 @@
-const { deliveryChatRole, anonymousChatText } = require('../services/delivery_chat');
+const { DELIVERY_CHAT_LIMIT, deliveryChatRole, anonymousChatText } = require('../services/delivery_chat');
 const { formatOrderItems, formatDeliveryPayment } = require('../services/order_display');
 const { Markup } = require('telegraf');
 const {
@@ -1918,15 +1918,15 @@ function setupOrderSystem(bot) {
 
         const order = await getOrder(orderId);
         const count = parseInt(order?.chat_count) || 0;
-        if (count >= 6) {
-            return ctx.reply("⚠️ <b>Limite d'échanges atteinte.</b>\n\nVous avez déjà utilisé les 6 messages autorisés pour cette commande.", { parse_mode: 'HTML' });
+        if (count >= DELIVERY_CHAT_LIMIT) {
+            return ctx.reply(`⚠️ <b>Limite d’échanges atteinte.</b>\n\nVous avez utilisé les ${DELIVERY_CHAT_LIMIT} messages de cette commande.`, { parse_mode: 'HTML' });
         }
 
         // Nettoyage des autres états
         awaitingChatReply.delete(userId);
         awaitingDelayReason.set(userId, orderId);
 
-        await safeEdit(ctx, `⚠️ <b>SIGNALEMENT DE RETARD (${6 - count} restants)</b>\n\nIndiquez la raison ou le temps estimé (ex: "10 min de retard, bouchons") :`,
+        await safeEdit(ctx, `⚠️ <b>SIGNALEMENT DE RETARD (${DELIVERY_CHAT_LIMIT - count} restants)</b>\n\nIndiquez la raison ou le temps estimé (ex: "10 min de retard, bouchons") :`,
             Markup.inlineKeyboard([[Markup.button.callback('◀️ Annuler', `view_active_${orderId}`)]])
         );
     });
@@ -1940,7 +1940,7 @@ function setupOrderSystem(bot) {
         const role = deliveryChatRole(order, userId);
         if (!role) return ctx.reply('Cette conversation est réservée au client et au livreur de la commande en cours.');
         const count = Number(order.chat_count) || 0;
-        if (count >= 6) return ctx.reply('Limite d’échanges atteinte (6/6).');
+        if (count >= DELIVERY_CHAT_LIMIT) return ctx.reply(`Limite d’échanges atteinte (${DELIVERY_CHAT_LIMIT}/${DELIVERY_CHAT_LIMIT}).`);
         const isLivreur = role === 'livreur';
 
         // Nettoyage des autres états
@@ -1951,8 +1951,8 @@ function setupOrderSystem(bot) {
 
         try { const { awaitingUserSupportReply } = require("./admin"); if (awaitingUserSupportReply) awaitingUserSupportReply.delete(`${ctx.platform}_${ctx.from.id}`); } catch(e) {} awaitingChatReply.set(`${ctx.platform}_${ctx.from.id}`, { orderId, targetId, role: targetRole });
 
-        let promptText = `💬 <b>Message (${count + 1}/6)</b>\nEnvoyez votre message :`;
-        if (count === 5) promptText = "💬 <b>Dernier message de conclusion (6/6)</b>\nEnvoyez votre message final :";
+        let promptText = `💬 <b>Message (${count + 1}/${DELIVERY_CHAT_LIMIT})</b>\nEnvoyez votre message :`;
+        if (count === DELIVERY_CHAT_LIMIT - 1) promptText = `💬 <b>Dernier message (${DELIVERY_CHAT_LIMIT}/${DELIVERY_CHAT_LIMIT})</b>\nEnvoyez votre message final :`;
 
         await ctx.reply(promptText, { parse_mode: 'HTML' });
     });
@@ -2561,8 +2561,8 @@ function setupOrderSystem(bot) {
                 const order = await getOrder(orderId);
                 if (order) {
                     const count = (parseInt(order.chat_count) || 0);
-                    if (count >= 6) {
-                        await ctx.reply(t(ctx, 'msg_impossible_d_envoye', "❌ Impossible d'envoyer : Limite de 6 échanges déjà atteinte."));
+                    if (count >= DELIVERY_CHAT_LIMIT) {
+                        await ctx.reply(`❌ Limite de ${DELIVERY_CHAT_LIMIT} échanges atteinte.`);
                     } else {
                         const reason = String(ctx.message.text || '');
                         // On ne compte plus le signalement de retard comme un message de chat (notification système)
@@ -2570,10 +2570,10 @@ function setupOrderSystem(bot) {
 
                         const targetId = String(order.user_id);
                         await sendTelegramMessage(targetId,
-                            `⚠️ <b>Un retard est à prévoir</b>\n\nVotre livreur nous signale un imprévu :\n"<i>${safeHtml(reason)}</i>"\n\nIl fait le maximum pour arriver vite !${count >= 6 ? '\n\n<i>(Limite d\'échanges atteinte)</i>' : ''}`,
+                            `⚠️ <b>Un retard est à prévoir</b>\n\nVotre livreur nous signale un imprévu :\n"<i>${safeHtml(reason)}</i>"\n\nIl fait le maximum pour arriver vite !${count >= DELIVERY_CHAT_LIMIT ? '\n\n<i>(Limite d\'échanges atteinte)</i>' : ''}`,
                             {
                                 ...Markup.inlineKeyboard([
-                                    ...(count < 6 ? [[Markup.button.callback(`💬 Répondre (Tour ${count + 1}/6)`, `chat_livreur_${orderId}`)]] : []),
+                                    ...(count < DELIVERY_CHAT_LIMIT ? [[Markup.button.callback(`💬 Répondre (Tour ${count + 1}/${DELIVERY_CHAT_LIMIT})`, `chat_livreur_${orderId}`)]] : []),
                                     [Markup.button.callback('❓ Aide & Support', 'help_menu')],
                                     [Markup.button.callback('❌ Annuler ma commande', `cancel_order_client_${orderId}`)]
                                 ])
@@ -2608,14 +2608,15 @@ function setupOrderSystem(bot) {
                 if (order) {
                     const role = deliveryChatRole(order, userId);
                     if (!role) return ctx.reply('Cette conversation est fermée ou ne vous est pas accessible.');
-                    if ((Number(order.chat_count) || 0) >= 6) return ctx.reply('Limite d’échanges atteinte (6/6).');
+                    if ((Number(order.chat_count) || 0) >= DELIVERY_CHAT_LIMIT) return ctx.reply(`Limite d’échanges atteinte (${DELIVERY_CHAT_LIMIT}/${DELIVERY_CHAT_LIMIT}).`);
 
                     const reply = anonymousChatText(ctx.message.text || ctx.message.caption || '');
                     let photo = null, video = null;
                     if (ctx.message.photo && ctx.message.photo.length > 0) photo = ctx.message.photo[ctx.message.photo.length - 1].file_id;
                     if (ctx.message.video) { video = ctx.message.video.file_id; }
                     
-                    const newCount = await incrementChatCount(orderId);
+                    const newCount = await incrementChatCount(order);
+                    if (newCount === null) return ctx.reply('La conversation a changé. Rouvrez-la avant de réessayer.');
                     const shortId = String(orderId).slice(-5);
 
                     // Qui envoie à qui ?
@@ -2631,7 +2632,7 @@ function setupOrderSystem(bot) {
 
                     const extraOpts = {
                         ...Markup.inlineKeyboard([
-                            ...(newCount < 6 ? [[Markup.button.callback(`💬 Répondre (Tour ${newCount + 1}/6)`, `chat_livreur_${orderId}`)]] : []),
+                            ...(newCount < DELIVERY_CHAT_LIMIT ? [[Markup.button.callback(`💬 Répondre (Tour ${newCount + 1}/${DELIVERY_CHAT_LIMIT})`, `chat_livreur_${orderId}`)]] : []),
                             [Markup.button.callback('◀️ Menu', isLivreur ? 'livreur_menu' : 'main_menu')]
                         ])
                     };
@@ -2642,7 +2643,7 @@ function setupOrderSystem(bot) {
                     if (reply) msgText += `"<i>${safeHtml(reply)}</i>"\n\n`;
                     else if (photo) msgText += `📸 <i>Photo reçue</i>\n\n`;
                     else if (video) msgText += `🎥 <i>Vidéo reçue</i>\n\n`;
-                    msgText += `📊 <i>Message ${newCount}/6</i>${newCount >= 6 ? '\n⚠️ <b>Dernier échange consommé.</b>' : ''}`;
+                    msgText += `📊 <i>Message ${newCount}/${DELIVERY_CHAT_LIMIT}</i>${newCount >= DELIVERY_CHAT_LIMIT ? '\n⚠️ <b>Dernier échange consommé.</b>' : ''}`;
 
                     const chatMsg = await sendTelegramMessage(targetId, msgText, extraOpts);
                     if (chatMsg) addMessageToTrack(targetId, chatMsg.message_id).catch(() => { });
@@ -2664,7 +2665,7 @@ function setupOrderSystem(bot) {
                     const targetRoleLabel = isLivreur ? "client" : "livreur";
                     const successIcon = settings ? (settings.ui_icon_success || '✅') : '✅';
                     const confirmation = chatMsg
-                        ? `${successIcon} Message ${newCount}/6 transmis au ${targetRoleLabel}.`
+                        ? `${successIcon} Message ${newCount}/${DELIVERY_CHAT_LIMIT} transmis au ${targetRoleLabel}.`
                         : saved ? 'Message enregistré. La notification Telegram n’a pas été remise.'
                             : 'La notification Telegram n’a pas été remise.';
                     await ctx.reply(confirmation).catch(() => {});

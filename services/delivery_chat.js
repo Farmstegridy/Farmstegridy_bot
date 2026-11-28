@@ -1,3 +1,4 @@
+const DELIVERY_CHAT_LIMIT = 15;
 const ACTIVE_STATUSES = new Set(['taken', 'accepted', 'delivering', 'near', 'arrived']);
 
 function deliveryChatRole(order, userId) {
@@ -14,4 +15,4 @@ function anonymousChatText(text) {
         : '';
 }
 
-module.exports = { deliveryChatRole, anonymousChatText };
+module.exports = { DELIVERY_CHAT_LIMIT, deliveryChatRole, anonymousChatText };

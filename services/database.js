@@ -1324,13 +1324,20 @@ async function saveClientReply(orderId, userId, message) {
     return true;
 }
 
-async function incrementChatCount(orderId) {
-    const { data } = await supabase.from(COL_ORDERS).select('chat_count').eq('id', orderId).maybeSingle();
-    const count = (data?.chat_count || 0) + 1;
-    await supabase.from(COL_ORDERS).update({ chat_count: count }).eq('id', orderId);
-    return count; // CRITICAL: must return count for display
+async function incrementChatCount(order) {
+    const count = Number(order.chat_count) || 0;
+    const update = supabase.from(COL_ORDERS).update({ chat_count: count + 1 })
+        .eq('id', order.id)
+        .eq('status', order.status)
+        .eq('user_id', order.user_id)
+        .eq('livreur_id', order.livreur_id);
+    const { data, error } = await (order.chat_count == null
+        ? update.is('chat_count', null)
+        : update.eq('chat_count', order.chat_count))
+        .select('chat_count').maybeSingle();
+    if (error) throw error;
+    return data?.chat_count ?? null;
 }
-
 
 async function appendChatHistory(userId, msgObj) {
     try {

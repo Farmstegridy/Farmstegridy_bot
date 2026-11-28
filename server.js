@@ -1,4 +1,4 @@
-const { deliveryChatRole, anonymousChatText } = require('./services/delivery_chat');
+const { DELIVERY_CHAT_LIMIT, deliveryChatRole, anonymousChatText } = require('./services/delivery_chat');
 const { formatOrderItems, formatDeliveryPayment } = require('./services/order_display');
 const express = require('express');
 const cors = require('cors');
@@ -1681,6 +1681,7 @@ function createServer(port = 8080) {
                 return {
                     ...o,
                     cart,
+                    chatLimit: DELIVERY_CHAT_LIMIT,
                     chatHistory
                 };
             }));
@@ -1913,6 +1914,7 @@ function createServer(port = 8080) {
                     cart,
                     items_display: formatOrderItems({ ...o, cart }),
                     payment_display: formatDeliveryPayment(o),
+                    chatLimit: DELIVERY_CHAT_LIMIT,
                     chatHistory: last ? { lastMessage: anonymousChatText(last.text || last.message), senderRole: last.role, count: Number(o.chat_count) || 0 } : null
                 };
             }));
@@ -2099,8 +2101,8 @@ function createServer(port = 8080) {
             if (deliveryChatRole(order, userId) !== 'livreur') return res.status(403).json({ error: 'Conversation indisponible.' });
 
             const count = parseInt(order.chat_count) || 0;
-            if (count >= 6) {
-                return res.status(400).json({ error: "Limite d'échanges atteinte (6/6)." });
+            if (count >= DELIVERY_CHAT_LIMIT) {
+                return res.status(400).json({ error: `Limite d’échanges atteinte (${DELIVERY_CHAT_LIMIT}/${DELIVERY_CHAT_LIMIT}).` });
             }
 
             const targetId = order.user_id;
@@ -2115,9 +2117,9 @@ function createServer(port = 8080) {
                 });
             }
 
-            let promptText = `💬 <b>SESSION DE CHAT (${count}/6)</b>\n\n`;
+            let promptText = `💬 <b>SESSION DE CHAT (${count}/${DELIVERY_CHAT_LIMIT})</b>\n\n`;
             promptText += `👉 <b>À votre tour :</b>\n` +
-                (count === 5 ? "⚠️ <i>Ceci est le dernier message de conclusion (6/6).</i>\n" : "") +
+                (count === DELIVERY_CHAT_LIMIT - 1 ? `⚠️ <i>Ceci est le dernier message de la conversation.</i>\n` : "") +
                 `Saisissez et envoyez votre message ci-dessous :`;
 
             if (bot) {
@@ -2149,16 +2151,17 @@ function createServer(port = 8080) {
                 if (deliveryChatRole(order, req.deliveryChatUserId) !== expectedRole) {
                     return res.status(403).json({ error: 'Cette conversation est réservée au client et au livreur de la commande en cours.' });
                 }
-                if ((Number(order.chat_count) || 0) >= 6) {
-                    return res.status(400).json({ error: 'Limite d’échanges atteinte (6/6).' });
+                if ((Number(order.chat_count) || 0) >= DELIVERY_CHAT_LIMIT) {
+                    return res.status(400).json({ error: `Limite d’échanges atteinte (${DELIVERY_CHAT_LIMIT}/${DELIVERY_CHAT_LIMIT}).` });
                 }
 
                 const fromDriver = expectedRole === 'livreur';
                 const message = anonymousChatText(text.trim());
-                const count = await incrementChatCount(orderId);
+                const count = await incrementChatCount(order);
+                if (count === null) return res.status(409).json({ error: 'La conversation a changé. Actualisez avant de réessayer.' });
                 const shortId = esc(orderId.slice(-5));
                 const target = fromDriver ? order.user_id : order.livreur_id;
-                const buttons = count < 6 ? [[Markup.button.callback('💬 Répondre', `chat_livreur_${orderId}`)]] : [];
+                const buttons = count < DELIVERY_CHAT_LIMIT ? [[Markup.button.callback('💬 Répondre', `chat_livreur_${orderId}`)]] : [];
                 const sent = await sendTelegramMessage(target,
                     `💬 <b>Message du ${expectedRole} · Commande #${shortId}</b>\n\n${esc(message)}`,
                     Markup.inlineKeyboard(buttons)
