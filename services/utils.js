@@ -142,12 +142,14 @@ async function safeEdit(ctx, text, opts = {}) {
                 mgIds.forEach(id => protectedIds.add(String(id)));
 
                 const toDelete = tracked.filter(id => !protectedIds.has(String(id)));
-                if (toDelete.length > 0) {
-                    const batch = toDelete.slice(0, 20);
+                const limit = opts.cleanupAll ? toDelete.length : 20;
+                const batchSize = opts.cleanupAll ? 10 : 20;
+                const remaining = toDelete.slice(limit);
+                _trackedCache.set(userId, [...new Set([...remaining, ...[...protectedIds].map(Number).filter(Boolean)])]);
+                for (let offset = 0; offset < limit && offset < toDelete.length; offset += batchSize) {
+                    const batch = toDelete.slice(offset, Math.min(offset + batchSize, limit));
                     await Promise.allSettled(batch.map(id => deleteSingleMessage(id)));
                 }
-                const remaining = toDelete.slice(20);
-                _trackedCache.set(userId, [...new Set([...remaining, ...[...protectedIds].map(Number).filter(Boolean)])]);
             } catch (e) {
                 console.error(`[CLEANUP] Erreur: ${e.message}`);
             }

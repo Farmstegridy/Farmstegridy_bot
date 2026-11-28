@@ -1285,7 +1285,7 @@ function setupOrderSystem(bot) {
         }
 
         const cart = userCarts.get(userId) || [];
-        const productList = cart.map(item => `${item.productName} (x${item.qty})${item.chosen_unit_amount ? ` [${item.chosen_unit_amount}]` : ''}`).join(', ');
+        const productList = formatOrderItems({ cart });
         const totalQty = Math.ceil(cart.reduce((acc, item) => acc + (parseFloat(item.qty) || 1), 0));
         const discount = useDiscount ? (pending.possibleDiscount || 0) : 0;
         const finalPrice = Math.max(0, parseFloat(pending.totalPrice || 0) - discount);
@@ -1452,7 +1452,7 @@ function setupOrderSystem(bot) {
             const user = ctx.state?.user || await getUser(userId);
             const confirmedMsgBody = t(user, 'msg_order_registered', dbSettings.msg_order_confirmed_client || `✅ <b>Commande enregistrée !</b>\n\n📦 Produit : {product_list}\n📍 Adresse : {address}\n{delivery_time}\n💰 Total : <b>{total}€</b>\n\n{success_icon} Recherche d'un livreur en cours...`);
             const finalConfirmedMsg = confirmedMsgBody
-                .replace('{product_list}', finalProductList)
+                .replace('{product_list}', () => esc(finalProductList))
                 .replace('{address}', pending.address)
                 .replace('{delivery_time}', (pending.scheduled_at ? t(user, 'label_scheduled_for', `🕒 Prévu pour :`) + ` <b>${pending.scheduled_at}</b>` : t(user, 'label_delivery_asap', `🚀 Livraison : Dès que possible`)))
                 .replace('{total}', finalPrice.toFixed(2))
@@ -1485,8 +1485,7 @@ function setupOrderSystem(bot) {
                 const payIcon = pModes.find(m => m.id === paymentMethod.toLowerCase())?.icon || '💰';
                 const payLabel = pModes.find(m => m.id === paymentMethod.toLowerCase())?.label || paymentMethod;
 
-                const notificationItems = esc(formatOrderItems({ ...orderData, cart }) +
-                    (isPriority ? `\n🚀 Option Livraison Prioritaire (+${priorityFee.toFixed(2)}€)` : ''));
+                const notificationItems = esc(finalProductList);
                 const baseNotifLivreur = (dbSettings.msg_order_notif_livreur || `🆕 <b>NOUVELLE COMMANDE !</b>\n\n📦 {product_list}\n📍 {address}\n{scheduled}\n💰 <b>{total}€ ({pay_icon} {pay_label})</b>`)
                     .replace('{product_list}', () => notificationItems)
                     .replace('{address}', esc(pending.address))

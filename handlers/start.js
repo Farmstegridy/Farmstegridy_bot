@@ -1,7 +1,7 @@
 const { Markup } = require('telegraf');
-const { registerUser, getUser, incrementDailyStat, getAppSettings, addMessageToTrack, getLastMenuId, getSupplierByTelegramId } = require('../services/database');
+const { getUser, incrementDailyStat, getAppSettings, addMessageToTrack, getLastMenuId, getSupplierByTelegramId } = require('../services/database');
 const { t } = require('../services/i18n');
-const { safeEdit, cleanupUserChat, clearActiveMediaGroup } = require('../services/utils');
+const { safeEdit, clearActiveMediaGroup } = require('../services/utils');
 const { createPersistentMap } = require('../services/persistent_map');
 const { isAdmin } = require('./admin');
 const { notifyAdmins } = require('../services/notifications');
@@ -82,12 +82,9 @@ function setupStartHandler(bot) {
             const docId = `${ctx.platform}_${user.id}`;
             const settings = ctx.state?.settings || await getAppSettings();
 
-            // Nettoyage agressif : Supprimer la commande /start de l'utilisateur + tous les anciens messages bot
-            try { 
-                await ctx.deleteMessage().catch(() => {});
-                clearActiveMediaGroup(docId); 
-                await cleanupUserChat(ctx); 
-            } catch(e) {}
+            // Le menu nettoie les anciens messages après avoir été affiché.
+            clearActiveMediaGroup(docId);
+            ctx.deleteMessage().catch(() => {});
 
             // Vérifier si un code de parrainage
             let referrerId = null;
@@ -115,7 +112,7 @@ function setupStartHandler(bot) {
                 return ctx.reply("⚠️ Une erreur technique est survenue (base de données inaccessible). Veuillez réessayer ultérieurement ou contacter l'administration.", keyboard).catch(() => {});
             }
             ctx.state.user = registeredUser;
-            await incrementDailyStat('start_commands');
+            incrementDailyStat('start_commands').catch(error => console.error('[START] Statistiques :', error.message));
 
             // --- NOUVEAU : FORCE SUBSCRIBE ---
             if (ctx.platform === 'telegram' && settings.force_subscribe) {
@@ -133,6 +130,7 @@ function setupStartHandler(bot) {
 
                     return await safeEdit(ctx, subText, {
                         photo: settings.welcome_photo || null,
+                        cleanupAll: true,
                         ...subKeyboard
                     });
                 }
@@ -184,6 +182,7 @@ function setupStartHandler(bot) {
 
                 return await safeEdit(ctx, restrictedText, {
                     photo: settings.welcome_photo || null,
+                    cleanupAll: true,
                     ...restrictedKeyboard
                 });
             }
@@ -258,6 +257,7 @@ function setupStartHandler(bot) {
             const keyboard = isLivreur ? await getLivreurMenuKeyboard(ctx, settings, registeredUser, hasActive, isAdminUser) : await getMainMenuKeyboard(ctx, settings, registeredUser, isFournisseur, isAdminUser);
             await safeEdit(ctx, isLivreur ? welcomeText : mainMenuText(registeredUser) + '\n\n' + welcomeText, {
                 photo: settings.welcome_photo || null,
+                cleanupAll: true,
                 ...keyboard
             });
 
@@ -478,10 +478,10 @@ async function showMainMenu(ctx) {
     const userId = `${ctx.platform}_${ctx.from.id}`;
     // Nettoyer les états marketplace
     clearAllAwaitingMaps(ctx.from.id);
-    const settings = await getAppSettings();
-    // Utiliser ctx.state.user déjà corrigé si disponible (ex: juste après un changement de langue),
-    // sinon récupérer les données fraîches de la DB.
-    const freshUser = await getUser(userId);
+    const [settings, freshUser] = await Promise.all([
+        ctx.state?.settings || getAppSettings(),
+        getUser(userId)
+    ]);
     if (!freshUser) {
         const contactUrl = process.env.ADMIN_CONTACT_URL || settings?.private_contact_url || 'https://t.me/don_r91';
         const keyboard = Markup.inlineKeyboard([
@@ -523,9 +523,11 @@ async function showMainMenu(ctx) {
     }
 
     const text = mainMenuText(user);
-    const supplier = await getSupplierByTelegramId(String(ctx.from.id));
-    const isFournisseur = !!supplier;
-    const keyboard = await getMainMenuKeyboard(ctx, settings, user, isFournisseur);
+    const [supplier, isAdminUser] = await Promise.all([
+        getSupplierByTelegramId(String(ctx.from.id)),
+        isAdmin(ctx)
+    ]);
+    const keyboard = await getMainMenuKeyboard(ctx, settings, user, !!supplier, isAdminUser);
 
     await safeEdit(ctx, text, {
         photo: settings.welcome_photo || null,
