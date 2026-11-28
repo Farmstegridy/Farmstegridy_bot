@@ -59,4 +59,14 @@ function formatOrderItems(order) {
     return [...formatted, `Quantité enregistrée : ${order.quantity} (unité inconnue)`].join('\n');
 }
 
-module.exports = { formatOrderItems };
+function formatDeliveryPayment(order) {
+    const amount = numberOrNull(order.total_price);
+    if (amount === null) return 'Montant non renseigné';
+    const total = priceFormat.format(amount);
+    if (order.payment_method?.toLowerCase() === 'cash' && amount > 0) {
+        return `À encaisser : ${total} en espèces`;
+    }
+    return `Total de la commande : ${total}`;
+}
+
+module.exports = { formatOrderItems, formatDeliveryPayment };

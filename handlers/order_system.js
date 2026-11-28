@@ -1,4 +1,4 @@
-const { formatOrderItems } = require('../services/order_display');
+const { formatOrderItems, formatDeliveryPayment } = require('../services/order_display');
 const { Markup } = require('telegraf');
 const {
     getProducts, createOrder, getUser, setLivreurStatus,
@@ -1219,43 +1219,11 @@ function setupOrderSystem(bot) {
             t(user, 'msg_confirm_order', `Confirmez-vous la commande ?`);
 
         const settings = (ctx.state?.settings || await getAppSettings());
-        const netToPay = finalPrice.toFixed(2);
-        
-        const keyboard = [];
-        
-        let pModes = [];
-        try {
-            pModes = typeof settings.payment_modes_config === 'string' ? JSON.parse(settings.payment_modes_config) : (settings.payment_modes_config || []);
-        } catch(e) { }
-
-        if (!pModes || pModes.length === 0) {
-            pModes = [
-                { id: 'CASH', label: 'Espèces', icon: '💵' }
-            ];
-        }
-
-        const hasAlternativePayment = pModes.some(m => m.id !== 'CASH');
-        const adminContact = settings.private_contact_url || 'https://t.me/don_r91';
-
-        // Si 1 seul mode, bouton "Confirmer" direct
-        if (pModes.length === 1) {
-            const pm = pModes[0];
-            const label = pm.id === 'CASH' ? 'Payer à la livraison' : pm.label;
-            keyboard.push([Markup.button.callback(t(user, 'btn_confirm_order_pm', `✅ Confirmer ({label})`, { label: label }), `create_order_${pm.id}_${discount > 0 ? 'discount' : 'normal'}`)]);
-        } else {
-            // Grouper les modes de paiement 2 par 2
-            for (let i = 0; i < pModes.length; i += 2) {
-                const row = [Markup.button.callback(`${pModes[i].icon} ${pModes[i].label}`, `create_order_${pModes[i].id}_${discount > 0 ? 'discount' : 'normal'}`)];
-                if (i + 1 < pModes.length) {
-                    row.push(Markup.button.callback(`${pModes[i+1].icon} ${pModes[i+1].label}`, `create_order_${pModes[i+1].id}_${discount > 0 ? 'discount' : 'normal'}`));
-                }
-                keyboard.push(row);
-            }
-        }
-
-        if (hasAlternativePayment) {
-            keyboard.push([Markup.button.url('💬 Parler à l\'admin (Paiement Crypto/Virement)', adminContact)]);
-        }
+        const paymentButton = Markup.button.callback(
+            t(user, 'btn_confirm_order_pm', '✅ Confirmer ({label})', { label: 'Espèces à la livraison' }),
+            `create_order_CASH_${discount > 0 ? 'discount' : 'normal'}`
+        );
+        const keyboard = [[paymentButton]];
 
         keyboard.push([Markup.button.callback('◀️ Modifier', 'back_to_scheduling'), Markup.button.callback(settings.btn_cancel_alt || '❌ Annuler', 'main_menu')]);
 
@@ -1810,7 +1778,7 @@ function setupOrderSystem(bot) {
             const text = `📦 <b>Mission disponible #${orderId.slice(-5)}</b>\n\n` +
                 `🛒 <b>Articles</b>\n${esc(formatOrderItems(order))}\n\n` +
                 `📍 Adresse : <code>${order.address || 'Non spécifiée'}</code>\n` +
-                `💰 Total à encaisser : <b>${order.total_price}€</b>\n` +
+                `💰 <b>${esc(formatDeliveryPayment(order))}</b>\n` +
                 `🕒 Créneau : <b>${order.scheduled_at ? order.scheduled_at : 'Dès que possible (ASAP)'}</b>\n\n` +
                 `<i>Voulez-vous prendre en charge cette livraison ?</i>`;
 
@@ -1873,7 +1841,7 @@ function setupOrderSystem(bot) {
             `🛒 <b>Articles</b>\n${esc(formatOrderItems(order))}\n\n` +
             `📍 Adresse : <code>${order.address}</code>\n` +
             (order.scheduled_at ? `🕒 <b>PRÉVU POUR : ${order.scheduled_at}</b>\n\n` : `🕒 Dès que possible\n\n`) +
-            `💰 Total à encaisser : <b>${order.total_price}€</b>\n\n` +
+            `💰 <b>${esc(formatDeliveryPayment(order))}</b>\n\n` +
             `💡 <i>Pensez à partager votre position en direct pour notifier le client de votre arrivée.</i>\n\n` +
             `Cliquez sur le bouton ci-dessous une fois livré :`,
             {
@@ -2786,9 +2754,9 @@ function setupOrderSystem(bot) {
 
         // settings already defined above
         let detailText = `📦 <b>Détails Livraison #${orderId.slice(-5)}</b>\n\n` +
-            `🛒 <b>Articles</b>\n${esc(formatOrderItems(order))}\n\n` +
             `📍 Adresse : <code>${order.address}</code>\n` +
-            `💰 À encaisser : <b>${order.total_price || 0}€</b>\n\n`;
+            `💰 <b>${esc(formatDeliveryPayment(order))}</b>\n\n` +
+            `🛒 <b>Articles</b>\n${esc(formatOrderItems(order))}\n\n`;
 
         if (order.scheduled_at) {
             detailText = `🗓 <b>LIVRAISON PLANIFIÉE</b>\n` +

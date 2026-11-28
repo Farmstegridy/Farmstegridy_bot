@@ -1,4 +1,4 @@
-const { formatOrderItems } = require('./services/order_display');
+const { formatOrderItems, formatDeliveryPayment } = require('./services/order_display');
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -1739,6 +1739,7 @@ function createServer(port = 8080) {
                 quantity: totalQty,
                 cart: items,
                 total_price: total,
+                payment_method: typeof paymentMethod === 'string' && paymentMethod ? paymentMethod.toLowerCase() : 'cash',
                 discount_applied: totalAppliedDiscount,
                 address: note ? `${address} (Note: ${note})` : address,
                 platform: platform || 'telegram',
@@ -1876,6 +1877,7 @@ function createServer(port = 8080) {
                     ...o,
                     cart,
                     items_display: formatOrderItems({ ...o, cart }),
+                    payment_display: formatDeliveryPayment(o),
                     chatHistory: activeChatHistory ? activeChatHistory.get(o.id) : null
                 };
             }));
@@ -1912,7 +1914,7 @@ function createServer(port = 8080) {
                         return { ...item, name: tName };
                     }));
                 }
-                return { ...o, cart, items_display: formatOrderItems({ ...o, cart }) };
+                return { ...o, cart, items_display: formatOrderItems({ ...o, cart }), payment_display: formatDeliveryPayment(o) };
             }));
             res.json(enriched);
         } catch (e) {
