@@ -126,6 +126,31 @@ function rankProducts(orders, views) {
 
 // --- Candidate Generation & Delivery ---
 
+const REMINDER_COOLDOWN_MS = 72 * 60 * 60 * 1000;
+const REMINDER_NAMESPACE = 'fatigue_tracker';
+
+async function reserveReminder(userId, now) {
+    const id = `${REMINDER_NAMESPACE}:${userId}`;
+    const timestamp = new Date(now).toISOString();
+    const insert = await supabase.from('bot_state').upsert({
+        id,
+        namespace: REMINDER_NAMESPACE,
+        user_key: userId,
+        value: now,
+        updated_at: timestamp
+    }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
+    if (insert.error) throw insert.error;
+    if (insert.data?.length) return true;
+
+    // Une seule exécution peut actualiser cette ligne pour une même période.
+    const update = await supabase.from('bot_state').update({ value: now, updated_at: timestamp })
+        .eq('id', id)
+        .lte('updated_at', new Date(now - REMINDER_COOLDOWN_MS).toISOString())
+        .select('id');
+    if (update.error) throw update.error;
+    return Boolean(update.data?.length);
+}
+
 async function runRecommendationEngine() {
     console.log('[RECOMMENDATION] Démarrage du Heavy Ranker Twitter-Style...');
     try {
@@ -148,13 +173,19 @@ async function runRecommendationEngine() {
             });
         }
 
-        // 3. Fetch Tracking State (Anti-Fatigue)
-        const { data: fatigueState } = await supabase.from('bot_state').select('user_key, value').eq('namespace', 'fatigue_tracker');
-        const fatigueTracker = {};
-        if (fatigueState) {
-            fatigueState.forEach(row => {
-                fatigueTracker[row.user_key] = row.value;
-            });
+        const { data: fatigueState, error: fatigueError } = await supabase.from('bot_state')
+            .select('user_key, value').eq('namespace', REMINDER_NAMESPACE);
+        if (fatigueError) throw fatigueError;
+        const fatigueTracker = new Map((fatigueState || []).map(row => [row.user_key, Number(row.value)]));
+
+        // Reprendre un envoi récent si l’ancienne écriture avait abouti.
+        const { data: legacy, error: legacyError } = await supabase.from('bot_settings')
+            .select('data').eq('key', REMINDER_NAMESPACE).maybeSingle();
+        if (legacyError && !['42703', 'PGRST204'].includes(legacyError.code)) throw legacyError;
+        if (legacy?.data && typeof legacy.data === 'object') {
+            for (const [key, value] of Object.entries(legacy.data)) {
+                fatigueTracker.set(key, Math.max(fatigueTracker.get(key) || 0, Number(value) || 0));
+            }
         }
 
         const now = Date.now();
@@ -169,24 +200,17 @@ async function runRecommendationEngine() {
             });
         }
 
-        let settings = {};
-        try {
-            const { data: settingsRow } = await supabase.from('bot_settings').select('*').limit(1).single();
-            settings = settingsRow || {};
-        } catch(e) {}
-        
         const allUserIds = new Set([...Object.keys(userOrders), ...Object.keys(allViews)]);
-        let notificationsSent = 0;
 
         for (const userId of allUserIds) {
             const uOrders = userOrders[userId] || [];
             const uViews = allViews[userId] || [];
             
-            // Cooldown Filter: Don't spam! Minimum 24h between notifications (max 1 par jour par utilisateur)
-            const lastSent = fatigueTracker[userId];
-            if (lastSent && (now - lastSent) < 24 * 60 * 60 * 1000) {
-                continue; // Skip, too recent
-            }
+            const tgId = userId.replace(/^telegram_/, '');
+            if (!/^\d+$/.test(tgId)) continue;
+            const recipient = `telegram_${tgId}`;
+            const lastSent = Math.max(fatigueTracker.get(recipient) || 0, fatigueTracker.get(tgId) || 0);
+            if (now - lastSent < REMINDER_COOLDOWN_MS) continue;
 
             let candidateType = null;
 
@@ -246,29 +270,13 @@ async function runRecommendationEngine() {
                         inline_keyboard: [[{ text: '🛍️ Ouvrir la Mini App', web_app: { url: (process.env.RENDER_EXTERNAL_URL ? `${process.env.RENDER_EXTERNAL_URL}/catalog?v=${Date.now()}` : (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}/catalog?v=${Date.now()}` : `https://monshopbot-production.up.railway.app/catalog?v=${Date.now()}`)) } }]]
                     };
 
-                    const tgId = userId.replace('telegram_', '');
-                    
-                    console.log(`[RECOMMENDATION] Sending ${candidateType} notif to ${tgId} for product ${topProduct}`);
-                    
-                    await sendMessageToUser(tgId, message, { parse_mode: 'HTML', reply_markup: keyboard }).catch(() => {});
-                    
-                    fatigueTracker[userId] = now;
-                    notificationsSent++;
+                    // Réserver avant l’appel Telegram pour éviter un doublon en cas de concurrence
+                    // ou de résultat d’envoi incertain.
+                    if (!(await reserveReminder(recipient, Date.now()))) continue;
+                    await sendMessageToUser(tgId, message, { parse_mode: 'HTML', reply_markup: keyboard });
                 }
             }
         }
-
-        // Sauvegarder la fatigue
-        if (notificationsSent > 0) {
-            if (settingsRow && settingsRow.key === 'fatigue_tracker') {
-                await supabase.from('bot_settings').update({ data: fatigueTracker }).eq('key', 'fatigue_tracker');
-            } else {
-                // If it doesn't exist, we should ideally check if any row exists or just upsert.
-                // In shoptonbot, bot_settings usually uses upsert or check.
-                await supabase.from('bot_settings').upsert({ key: 'fatigue_tracker', data: fatigueTracker }, { onConflict: 'key' });
-            }
-        }
-        
     } catch (e) {
         console.error('[RECOMMENDATION] Erreur:', e.message);
     }
