@@ -636,6 +636,16 @@
 
 
         
+        function deliveryChatFetch(url, options = {}) {
+            return fetch(url, { ...options, headers: {
+                ...options.headers, 'X-Telegram-Init-Data': tg.initData || ''
+            }});
+        }
+
+        function escapeDeliveryChat(value) {
+            return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
         function safeGetStorage(key, def) {
             try { return JSON.parse(localStorage.getItem(key) || def); }
             catch(e) { return JSON.parse(def); }
@@ -743,9 +753,9 @@
                 const uid = getTgUser()?.id;
                 const [pRes, uRes, newsRes, ordersRes] = await Promise.all([
                     fetch(`/api/products?lang=${window.currentLang || 'fr'}`),
-                    uid ? fetch(`/api/user-info?userId=telegram_${uid}&t=${Date.now()}`) : Promise.resolve(null),
+                    uid ? deliveryChatFetch(`/api/user-info?userId=telegram_${uid}&t=${Date.now()}`) : Promise.resolve(null),
                     fetch(`/api/news?lang=${window.currentLang || 'fr'}`),
-                    uid ? fetch(`/api/user-orders?userId=telegram_${uid}&lang=${window.currentLang || 'fr'}`) : Promise.resolve(null)
+                    uid ? deliveryChatFetch(`/api/user-orders?userId=telegram_${uid}&lang=${window.currentLang || 'fr'}`) : Promise.resolve(null)
                 ]);
                 setLoader(80);
                 allProducts = await pRes.json();
@@ -1043,7 +1053,7 @@
             const cont = document.getElementById('orders-list');
             const uid = getTgUser()?.id;
             try {
-                const res = await fetch(`/api/user-orders?userId=telegram_${uid}&lang=${window.currentLang || 'fr'}`);
+                const res = await deliveryChatFetch(`/api/user-orders?userId=telegram_${uid}&lang=${window.currentLang || 'fr'}`);
                 const orders = await res.json();
                 userOrdersCache = orders;
                 
@@ -1128,14 +1138,14 @@
                     if (h) {
                         chatSection = `
                             <div class="chat-history-box" id="chat-box-${o.id}">
-                                <span style="opacity:0.4; font-size:10px;">Dernier échange (${count}/6) :</span><br>
-                                <b style="color:${h.senderRole === 'client' ? 'var(--accent)' : '#00ff88'}">${h.senderRole === 'client' ? t('you', {default: 'Vous'}) : t('courier', {default: 'Livreur'})} :</b> <i>${h.lastMessage}</i>
+                                <span style="opacity:0.4; font-size:10px;">Dernier échange (${count}/${o.chatLimit || 15}) :</span><br>
+                                <b style="color:${h.senderRole === 'client' ? 'var(--accent)' : '#00ff88'}">${h.senderRole === 'client' ? t('you', {default: 'Vous'}) : t('courier', {default: 'Livreur'})} :</b> <i>${escapeDeliveryChat(h.lastMessage)}</i>
                             </div>
                         `;
                     } else if (count > 0) {
                         chatSection = `
                             <div class="chat-history-box" id="chat-box-${o.id}">
-                                <span style="opacity:0.4; font-size:10px;">Discussion entamée (${count}/6)</span>
+                                <span style="opacity:0.4; font-size:10px;">Discussion entamée (${count}/${o.chatLimit || 15})</span>
                             </div>
                         `;
                     } else {
@@ -1205,7 +1215,7 @@
 
             input.disabled = true;
             try {
-                const res = await fetch('/api/mini-app/send-chat-message', {
+                const res = await deliveryChatFetch('/api/mini-app/send-chat-message', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -1250,7 +1260,7 @@
                 if (!ok) return;
                 try {
                     const uid = getTgUser()?.id;
-                    const res = await fetch(`/api/user-orders?userId=telegram_${uid}&lang=${window.currentLang || 'fr'}`);
+                    const res = await deliveryChatFetch(`/api/user-orders?userId=telegram_${uid}&lang=${window.currentLang || 'fr'}`);
                     const orders = await res.json();
                     const order = orders.find(x => x.id === orderId);
                     if (order && (order.items || order.cart)) {
@@ -2569,7 +2579,7 @@
             if (!userOrdersCache.length) {
                 const uid = getTgUser()?.id;
                 try {
-                    const res = await fetch(`/api/user-orders?userId=telegram_${uid}&lang=${window.currentLang || 'fr'}`);
+                    const res = await deliveryChatFetch(`/api/user-orders?userId=telegram_${uid}&lang=${window.currentLang || 'fr'}`);
                     userOrdersCache = await res.json();
                 } catch(e){}
             }
@@ -2659,7 +2669,7 @@
             renderAdminChatMessages();
             const uid = getTgUser()?.id;
             try {
-                const res = await fetch(`/api/user-orders?userId=telegram_${uid}&lang=${window.currentLang || 'fr'}`);
+                const res = await deliveryChatFetch(`/api/user-orders?userId=telegram_${uid}&lang=${window.currentLang || 'fr'}`);
                 const orders = await res.json();
                 
                 // Show all orders (up to 5 recent)
@@ -2715,7 +2725,7 @@
                         <div style="background:rgba(0,0,0,0.2); border-radius:12px; padding:15px; margin-bottom:15px; max-height:250px; overflow-y:auto; display:flex; flex-direction:column; gap:10px;">
                             ${h.messages.map(m => `
                                 <div style="font-size:13px; opacity:0.9; ${m.role === 'client' ? 'text-align:right; color:var(--accent);' : 'text-align:left; color:#fff;'}">
-                                    <b>${m.role === 'client' ? t('you', {default: 'Vous'}) : '🛵 ' + t('courier', {default: 'Livreur'})} :</b> ${m.text || m.message}
+                                    <b>${m.role === 'client' ? t('you', {default: 'Vous'}) : '🛵 ' + t('courier', {default: 'Livreur'})} :</b> ${escapeDeliveryChat(m.text || m.message)}
                                 </div>
                             `).join('')}
                         </div>
@@ -2760,7 +2770,7 @@
             if (!text) return;
             input.disabled = true;
             try {
-                const res = await fetch('/api/mini-app/send-chat-message', {
+                const res = await deliveryChatFetch('/api/mini-app/send-chat-message', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ userId: `telegram_${getTgUser()?.id}`, orderId, text })
@@ -2951,7 +2961,7 @@
             try {
                 // Poll Chat
                 if (uid) {
-                    const resChat = await fetch(`/api/admin-chat/history?userId=telegram_${uid}`);
+                    const resChat = await deliveryChatFetch(`/api/admin-chat/history?userId=telegram_${uid}`);
                     if (resChat.ok) {
                         const data = await resChat.json();
                         if (data.messages && data.messages.length > adminChatMessages.length) {
@@ -2993,7 +3003,7 @@
                 
                 // Poll Orders
                 if (uid) {
-                    const resOrders = await fetch(`/api/user-orders?userId=telegram_${uid}&lang=${window.currentLang || 'fr'}`);
+                    const resOrders = await deliveryChatFetch(`/api/user-orders?userId=telegram_${uid}&lang=${window.currentLang || 'fr'}`);
                     if (resOrders.ok) {
                         const newOrders = await resOrders.json();
                         let statusChanged = false;
@@ -3014,7 +3024,7 @@
                             if (old && parseInt(old.chat_count) < parseInt(no.chat_count)) {
                                 statusChanged = true; // Trigger UI refresh for active orders
                                 if (no.chatHistory && no.chatHistory.senderRole === 'livreur') {
-                                    showNewsPopup(t('news_courier_title', {default: "Nouveau message du Livreur !"}), no.chatHistory.lastMessage, []);
+                                    showNewsPopup(t('news_courier_title', {default: "Nouveau message du Livreur !"}), escapeDeliveryChat(no.chatHistory.lastMessage), []);
                                 }
                             }
                         });
