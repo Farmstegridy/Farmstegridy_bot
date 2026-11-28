@@ -1993,44 +1993,13 @@
                 document.querySelector('#checkout-overlay h2').innerText = t("payment_method_caps", "MODE DE PAIEMENT");
                 btn.innerText = t("finalize_order", "FINALISER LA COMMANDE");
                 back.style.display = 'block';
-                totalRow.style.display = 'none';
+                totalRow.style.display = 'flex';
                 
-                const html = `
-                    <div style="margin-bottom:20px;">
-                        ${(userInfo?.paymentModes && userInfo.paymentModes.length > 0) ? userInfo.paymentModes.map((m, i) => `
-                            <label style="display:flex; align-items:center; gap:10px; background:var(--card); border:1px solid var(--border); padding:15px; border-radius:15px; margin-bottom:10px; cursor:pointer;" onclick="updatePaymentButton('${m.id}')">
-                                <input type="radio" name="checkout_payment" value="${m.id}" ${i === 0 ? 'checked' : ''} style="accent-color:var(--accent); width:18px; height:18px;">
-                                <div style="flex:1;">
-                                    <div style="font-weight:900; font-size:14px;">${m.label}</div>
-                                </div>
-                            </label>
-                        `).join('') : `
-                            <label style="display:flex; align-items:center; gap:10px; background:var(--card); border:1px solid var(--border); padding:15px; border-radius:15px; margin-bottom:10px; cursor:pointer;" onclick="updatePaymentButton('CASH')">
-                                <input type="radio" name="checkout_payment" value="CASH" checked style="accent-color:var(--accent); width:18px; height:18px;">
-                                <div style="flex:1;">
-                                    <div style="font-weight:900; font-size:14px;">Espèces</div>
-                                </div>
-                            </label>
-                        `}
+                cont.innerHTML = `
+                    <div style="background:var(--card); border:1px solid var(--border); padding:15px; border-radius:15px;">
+                        <strong>${t('cash_on_delivery', 'Espèces à la livraison')}</strong>
                     </div>
                 `;
-                cont.innerHTML = html;
-                
-                const firstRadio = document.querySelector('input[name="checkout_payment"]:checked');
-                if (firstRadio) {
-                    updatePaymentButton(firstRadio.value);
-                }
-            }
-        }
-
-        function updatePaymentButton(paymentId) {
-            const btn = document.getElementById('btn-next');
-            if (!btn) return;
-            
-            if (paymentId && paymentId.toUpperCase().includes('CASH')) {
-                btn.innerText = t("finalize_order", "FINALISER LA COMMANDE");
-            } else {
-                btn.innerText = "PAYER MAINTENANT";
             }
         }
 
@@ -2052,8 +2021,7 @@
                     finalNote += ` [Code Promo Appliqué : ${appliedPromoCode} (-${appliedPromoDiscount}€)]`;
                 }
 
-                const paymentMethod = document.querySelector('input[name="checkout_payment"]:checked')?.value || 'CASH';
-
+                const paymentMethod = 'CASH';
                 const orderData = {
                     userId: `telegram_${uid}`,
                     items: cart.map(i => ({
@@ -2072,7 +2040,7 @@
                     walletDiscount: discount,
                     address: finalAddress,
                     note: finalNote,
-                    paymentMethod: paymentMethod,
+                    paymentMethod,
                     platform: 'telegram'
                 };
 
@@ -2160,16 +2128,9 @@
                 tg.showAlert(t('msg_erreur_r_seau', "Erreur réseau."));
             } finally {
                 btn.disabled = false;
-                if (checkoutStep === 3) {
-                    const paymentMethod = document.querySelector('input[name="checkout_payment"]:checked')?.value || 'CASH';
-                    if (paymentMethod.toUpperCase().includes('CASH')) {
-                        btn.innerText = t("finalize_order", "FINALISER LA COMMANDE");
-                    } else {
-                        btn.innerText = "PAYER MAINTENANT";
-                    }
-                } else {
-                    btn.innerText = t("confirm_btn", "CONFIRMER");
-                }
+                btn.innerText = checkoutStep === 3
+                    ? t("finalize_order", "FINALISER LA COMMANDE")
+                    : t("confirm_btn", "CONFIRMER");
             }
         }
 

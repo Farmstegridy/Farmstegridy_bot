@@ -444,8 +444,8 @@
                         <div class="order-time">${new Date(o.created_at).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'})}</div>
                     </div>
                     <div class="order-address"><span>📍</span>${o.address}</div>
-                    <div class="order-items"></div>
                     <div class="order-total"></div>
+                    <div class="order-items"></div>
                     
                     <div style="font-size:10px; font-weight:900; color:var(--accent); margin-bottom:8px; opacity:0.8; letter-spacing:1px;">APPROCHE CLIENT :</div>
                     <div class="btn-group" style="grid-template-columns: repeat(3, 1fr); gap:6px; margin-bottom:8px;">
@@ -480,7 +480,7 @@
                     </div>
                 `;
                 d.querySelector('.order-items').textContent = o.items_display || o.product_name || 'Articles non renseignés';
-                d.querySelector('.order-total').textContent = `Total de la commande : ${o.total_price} €`;
+                d.querySelector('.order-total').textContent = o.payment_display || `Total de la commande : ${o.total_price} €`;
                 cont.appendChild(d);
 
                 if (prevState.isFocused) {
@@ -645,12 +645,13 @@
                 d.innerHTML = `
                     <div class="order-header">
                         <div class="order-id">#${o.id.slice(-5)}</div>
-                        <div class="order-time" style="color:var(--accent); font-weight:900;">${o.total_price}€</div>
                     </div>
                     <div class="order-address"><span>📍</span>${o.address}</div>
+                    <div class="order-total"></div>
                     <div class="order-items"></div>
                     <button class="btn-action btn-primary btn-full" onclick="takeOrder('${o.id}')">📦 ACCEPTER LA COURSE</button>
                 `;
+                d.querySelector('.order-total').textContent = o.payment_display || `Total de la commande : ${o.total_price} €`;
                 d.querySelector('.order-items').textContent = o.items_display || o.product_name || 'Articles non renseignés';
                 cont.appendChild(d);
             });

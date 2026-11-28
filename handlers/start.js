@@ -219,10 +219,8 @@ function setupStartHandler(bot) {
                         '\n\n' + t(registeredUser, 'msg_livreur_active_help', `<i>Click on "Active Deliveries" to manage them.</i>`);
                 }
             } else {
-                const paymentLine = settings.payment_modes
-                    ? `\n🚨 <b>Le paiement s'effectue en : ${settings.payment_modes}</b>‼️\n`
-                    : '';
-                
+                const paymentLine = '\n💵 <b>Paiement en espèces à la livraison.</b>\n';
+
                 // --- TOGGLE WELCOME MESSAGE ---
                 const useWelcome = settings.welcome_message_enabled !== false;
                 
