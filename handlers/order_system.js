@@ -1509,7 +1509,7 @@ function setupOrderSystem(bot) {
                     .replace('{order_id}', order.id);
 
                 const adminBtns = Markup.inlineKeyboard([
-                    [Markup.button.callback('🤝 ASSIGNER', `admin_order_assign_list_${order.id}`)],
+                    [Markup.button.callback('🤝 ASSIGNER', `ao_al_${order.id}`)],
                     [Markup.button.callback('⚙️ GÉRER', `admin_order_view_${order.id}`)]
                 ]).reply_markup;
 
@@ -1533,6 +1533,8 @@ function setupOrderSystem(bot) {
     });
 
     bot.action(/^confirm_payment_(.+)$/, async (ctx) => {
+        const { isAdmin } = require('./admin');
+        if (!(await isAdmin(ctx))) return ctx.answerCbQuery('❌ Accès réservé aux administrateurs.');
         const orderId = ctx.match[1];
         const order = await getOrder(orderId);
         if (!order) return ctx.answerCbQuery(t(ctx, 'msg_commande_introuvabl', "❌ Commande introuvable."));
@@ -1543,6 +1545,8 @@ function setupOrderSystem(bot) {
     });
 
     bot.action(/^reject_payment_(.+)$/, async (ctx) => {
+        const { isAdmin } = require('./admin');
+        if (!(await isAdmin(ctx))) return ctx.answerCbQuery('❌ Accès réservé aux administrateurs.');
         const orderId = ctx.match[1];
         const order = await getOrder(orderId);
         if (!order) return ctx.answerCbQuery(t(ctx, 'msg_commande_introuvabl', "❌ Commande introuvable."));

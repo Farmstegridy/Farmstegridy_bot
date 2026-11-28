@@ -136,7 +136,8 @@ async function hasAccess(ctx) {
 
 async function handleAdminLogin(ctx, password) {
     const settings = ctx.state?.settings || await getAppSettings();
-    if (password === settings?.admin_password || password === process.env.ADMIN_PASSWORD || password === '1234') {
+    const hasPassword = typeof password === 'string' && password.length > 0;
+    if (hasPassword && (password === settings?.admin_password || password === process.env.ADMIN_PASSWORD)) {
         const adminKey = String(ctx.from.id).match(/\d+/g)?.[0] || String(ctx.from.id);
         authenticatedAdmins.set(adminKey, true);
         return showAdminMenu(ctx);
@@ -264,7 +265,7 @@ function setupAdminHandlers(bot) {
             try {
                 await updateAppSettings({ admin_password: newPass });
                 pendingPasswordReset.delete(userId);
-                return ctx.reply(`✅ <b>MOT DE PASSE MIS À JOUR</b>\n\nNouveau pass : <code>${newPass}</code>`, { parse_mode: 'HTML' });
+                return ctx.reply('✅ Mot de passe mis à jour.', { parse_mode: 'HTML' });
             } catch (e) { return ctx.reply(t(ctx, 'msg_erreur_de_mise_jour', "❌ Erreur de mise à jour.")); }
         }
 
@@ -517,6 +518,7 @@ function setupAdminHandlers(bot) {
     });
 
     bot.action(/^ao_v_(.+)$/, async (ctx) => {
+        if (!(await isAdmin(ctx))) return ctx.answerCbQuery('❌ Accès réservé aux administrateurs.');
         const orderId = ctx.match[1];
         const order = await getOrder(orderId);
         if (!order) return ctx.answerCbQuery(t(ctx, 'msg_introuvable', "❌ Introuvable"));
@@ -552,6 +554,7 @@ function setupAdminHandlers(bot) {
     });
 
     bot.action(/^ao_al_(.+)$/, async (ctx) => {
+        if (!(await isAdmin(ctx))) return ctx.answerCbQuery('❌ Accès réservé aux administrateurs.');
         const orderId = ctx.match[1];
         await ctx.answerCbQuery().catch(() => {});
         const livreurs = await searchLivreurs('');
@@ -568,6 +571,7 @@ function setupAdminHandlers(bot) {
     });
 
     bot.action(/^ao_da_(.+?)::(.+)$/, async (ctx) => {
+        if (!(await isAdmin(ctx))) return ctx.answerCbQuery('❌ Accès réservé aux administrateurs.');
         const [, orderId, lid] = ctx.match;
         const livreur = await getUser(lid);
         if (!livreur) return ctx.answerCbQuery(t(ctx, 'msg_erreur', "❌ Erreur"));
@@ -581,7 +585,8 @@ function setupAdminHandlers(bot) {
         return bot.handleUpdate({ callback_query: { data: `ao_v_${orderId}`, from: ctx.from } });
     });
 
-    bot.action(/^ao_s_(.+)_(.+)$/, async (ctx) => {
+    bot.action(/^ao_s_(.+)_(delivered|cancelled)$/, async (ctx) => {
+        if (!(await isAdmin(ctx))) return ctx.answerCbQuery('❌ Accès réservé aux administrateurs.');
         const [, orderId, status] = ctx.match;
         await updateOrderStatus(orderId, status);
         await ctx.answerCbQuery(`✅ Statut mis à jour : ${adminOrderStatus(status)}`);
