@@ -7,10 +7,21 @@ function numberOrNull(value) {
     return Number.isFinite(number) ? number : null;
 }
 
+function readItems(value) {
+    if (typeof value === 'string') {
+        try { value = JSON.parse(value); } catch (_) { return []; }
+    }
+    return Array.isArray(value) && value.every(item => typeof (item?.name || item?.productName) === 'string')
+        ? value : [];
+}
+
 function formatOrderItems(order) {
-    const cart = Array.isArray(order.cart) ? order.cart : [];
-    if (cart.length && cart.every(item => typeof (item?.name || item?.productName) === 'string')) {
-        return cart.map(item => {
+    const products = typeof order.product_name === 'string' ? order.product_name.trim() : '';
+    const cart = readItems(order.cart);
+    const items = cart.length ? cart : readItems(order.notes);
+    if (products.startsWith('• ') && !cart.length) return products;
+    if (items.length) {
+        return items.map(item => {
             const count = numberOrNull(item.orderCount);
             const quantity = numberOrNull(item.qty);
             const format = typeof item.orderFormat === 'string' ? item.orderFormat.trim() : '';
@@ -27,12 +38,11 @@ function formatOrderItems(order) {
                     detail += ` · Format : ${item.chosen_unit_amount}`;
                 }
             }
-            return '• ' + [item.name || item.productName, detail, price === null ? '' : priceFormat.format(price)]
+            return '• ' + [item.name || item.productName, detail, price === null ? 'Prix de la ligne non enregistré' : priceFormat.format(price)]
                 .filter(Boolean).join(' · ');
         }).join('\n');
     }
 
-    const products = typeof order.product_name === 'string' ? order.product_name.trim() : '';
     if (!products) return 'Articles non renseignés';
 
     // Seuls les séparateurs suivant une quantité marquent la fin d’un article.
@@ -43,7 +53,7 @@ function formatOrderItems(order) {
     const formatted = lines.map(line => '• ' + line.replace(itemQuantity, (_, quantity, option = '') => {
         const amount = numberOrNull(quantity.replace(',', '.'));
         const detail = amount === null ? 'Quantité non renseignée' : `Quantité enregistrée : ${quantityFormat.format(amount)} (unité inconnue)`;
-        return `${option} · ${detail}`;
+        return `${option} · ${detail} · Prix de la ligne non enregistré`;
     }));
     if (hasItemQuantities || order.quantity == null) return formatted.join('\n');
     return [...formatted, `Quantité enregistrée : ${order.quantity} (unité inconnue)`].join('\n');

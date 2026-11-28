@@ -95,7 +95,10 @@ function rankProducts(orders, views) {
                         if (name) scores[name] = (scores[name] || 0) + 10;
                     });
                 } else if (o.product_name) {
-                    const parts = o.product_name.split(',');
+                    const summary = o.product_name;
+                    const parts = summary.startsWith('• ')
+                        ? summary.split('\n').filter(line => line.startsWith('• ')).map(line => line.slice(2).split(' · ')[0])
+                        : summary.split(',');
                     parts.forEach(p => {
                         const cleanName = p.split(' (x')[0].split('\n')[0].trim();
                         if (cleanName) scores[cleanName] = (scores[cleanName] || 0) + 10;

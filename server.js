@@ -1789,11 +1789,13 @@ function createServer(port = 8080) {
                 return res.json({ success: true, requireProof: true, message: "Veuillez vérifier vos messages Telegram pour valider le paiement." });
             }
 
+            const displayItems = formatOrderItems(orderData);
             let { order, error } = await createOrder(orderData);
             if (error) {
                 // Fallback si 'cart' manque aussi (vieille DB)
                 if (error.message && error.message.includes("'cart'")) {
                     delete orderData.cart;
+                    orderData.product_name = displayItems;
                     const retry = await createOrder(orderData);
                     if (retry.error) throw retry.error;
                     order = retry.order;
@@ -1818,7 +1820,7 @@ function createServer(port = 8080) {
                 const promoStr = promoCode ? `\n🏷️ Code Promo : <b>${promoCode}</b> (-${appliedPromoDiscount}€)` : '';
                 const adminMsg = `🛒 <b>NOUVELLE COMMANDE (MINI APP)</b>\n\n` +
                                  `👤 Client : ${user?.first_name || userId}\n` +
-                                 `📦 <b>Articles</b>\n${esc(formatOrderItems(orderData))}\n` +
+                                 `📦 <b>Articles</b>\n${esc(displayItems)}\n` +
                                  `💰 Total à payer : <b>${total}€</b>` + promoStr + `\n` +
                                  `📍 Adresse : <i>${address}</i>\n` +
                                  `📝 Note : ${note || 'Aucune'}\n\n` +
