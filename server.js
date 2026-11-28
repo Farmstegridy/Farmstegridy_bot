@@ -1,3 +1,4 @@
+const { voiceFormat } = require('./services/support_voice');
 const { DELIVERY_CHAT_LIMIT, deliveryChatRole, anonymousChatText } = require('./services/delivery_chat');
 const { formatOrderItems, formatDeliveryPayment } = require('./services/order_display');
 const express = require('express');
@@ -107,6 +108,24 @@ function createServer(port = 8080) {
         useTempFiles: true,
         tempFileDir: '/tmp/'
     }));
+    app.get(/^\/public\/uploads\/(chat_audio_\d+_\d+\.webm)$/, async (req, res, next) => {
+        const file = path.join(__dirname, 'web', 'public', 'uploads', req.params[0]);
+        try {
+            const handle = await fs.promises.open(file, 'r');
+            let format;
+            try {
+                const header = Buffer.alloc(12);
+                const { bytesRead } = await handle.read(header);
+                format = voiceFormat(header.subarray(0, bytesRead));
+            } finally {
+                await handle.close();
+            }
+            if (format) res.set('Content-Type', format.mime);
+            return res.sendFile(file);
+        } catch (error) {
+            return error.code === 'ENOENT' ? next() : next(error);
+        }
+    });
     app.use('/public', express.static(path.join(__dirname, 'web', 'public')));
     app.use('/js', express.static(path.join(__dirname, 'web', 'js')));
     app.post('/api/log-error', (req, res) => {
@@ -2304,7 +2323,7 @@ function createServer(port = 8080) {
         }
     });
 
-    app.post('/api/admin-chat/send', async (req, res) => {
+    app.post('/api/admin-chat/send', authenticateDeliveryChat, async (req, res) => {
         try {
             const { userId, text } = req.body;
             if (!userId || (!req.body.text && !req.body.audio)) return res.status(400).json({ error: 'Missing fields' });
@@ -2432,20 +2451,30 @@ function createServer(port = 8080) {
         }
     });
 
-    app.post('/api/admin-chat/upload-audio', async (req, res) => {
+    app.post('/api/admin-chat/upload-audio', (req, res, next) => {
+        if (req.get('Authorization')) return authMiddleware(req, res, next);
+        return authenticateDeliveryChat(req, res, next);
+    }, async (req, res) => {
+        const audioFile = req.files?.audio;
+        if (!audioFile || Array.isArray(audioFile) || !audioFile.size) {
+            return res.status(400).json({ error: 'Aucun enregistrement reçu.' });
+        }
         try {
-            if (!req.files || !req.files.audio) {
-                return res.status(400).json({ error: 'No audio file uploaded' });
+            if (audioFile.truncated || audioFile.size > 10 * 1024 * 1024) {
+                return res.status(413).json({ error: 'Le vocal dépasse la taille maximale de 10 Mo.' });
             }
-            const audioFile = req.files.audio;
-            const filename = `chat_audio_${Date.now()}_${Math.floor(Math.random()*10000)}.webm`;
-            const uploadPath = require('path').join(__dirname, 'web', 'public', 'uploads', filename);
-            
-            await audioFile.mv(uploadPath);
-            res.json({ success: true, audioUrl: `/public/uploads/${filename}` });
-        } catch (e) {
-            console.error('Audio upload error:', e);
-            res.status(500).json({ error: e.message });
+            const buffer = audioFile.tempFilePath ? await fs.promises.readFile(audioFile.tempFilePath) : audioFile.data;
+            const format = voiceFormat(buffer);
+            if (!format) return res.status(415).json({ error: 'Format audio non reconnu.' });
+            const filename = `chat_audio_${crypto.randomUUID()}.${format.ext}`;
+            const audioUrl = await uploadMediaBuffer(buffer, filename, format.mime);
+            if (!audioUrl) return res.status(502).json({ error: 'Le stockage audio est momentanément indisponible.' });
+            return res.json({ success: true, audioUrl });
+        } catch (error) {
+            console.error('[SUPPORT-AUDIO] Échec du stockage:', error.code || error.name);
+            return res.status(500).json({ error: 'Le vocal n’a pas pu être enregistré.' });
+        } finally {
+            if (audioFile.tempFilePath) await fs.promises.unlink(audioFile.tempFilePath).catch(() => {});
         }
     });
 

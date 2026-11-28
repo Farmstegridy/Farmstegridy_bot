@@ -583,7 +583,7 @@ async function uploadMediaBuffer(buffer, filename, mimetype) {
         if (process.env.CLOUDINARY_URL) {
             console.log('[DB] Uploading media to Cloudinary...');
             const isVideo = mimetype.startsWith('video/') || (filename && (filename.toLowerCase().endsWith('.mov') || filename.toLowerCase().endsWith('.mp4')));
-            const resourceType = isVideo ? 'video' : 'image';
+            const resourceType = isVideo || mimetype.startsWith('audio/') ? 'video' : 'image';
             
             let publicId = filename;
             const lastDot = filename.lastIndexOf('.');
