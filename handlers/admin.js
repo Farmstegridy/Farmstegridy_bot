@@ -472,16 +472,16 @@ function setupAdminHandlers(bot) {
         return ctx.reply(t(ctx, 'msg_b_r_initialisation', "🆕 <b>RÉINITIALISATION MOT DE PASSE</b>\n\nVeuillez envoyer le nouveau mot de passe d\'administration souhaité :"), { parse_mode: 'HTML' });
     });
 
-    bot.action(/^admin_user_edit_(balance|points)_(.+)$/, async (ctx) => {
+    bot.action('admin_stats', async (ctx) => {
         if (!(await isAdmin(ctx))) return ctx.answerCbQuery(t(ctx, 'msg_acc_s_r_serv_aux_ad', "❌ Accès réservé aux Admins"));
         await ctx.answerCbQuery().catch(() => {});
         const stats = await getStatsOverview();
         const msg = `📊 <b>Statistiques Globales</b>\n\n` +
-            `• Chiffre d'Affaire : <b>${stats.totalCA || 0}€</b>\n` +
+            `• Chiffre d’affaires : <b>${stats.totalCA || 0}€</b>\n` +
             `• Commandes : <b>${stats.totalOrders || 0}</b>\n` +
             `• Utilisateurs : <b>${stats.totalUsers || 0}</b>\n` +
             `• Livreurs : <b>${stats.totalLivreurs || 0}</b>\n` +
-            `• En attente : <b>${stats.totalPending || 0}</b>\n`;
+            `• Utilisateurs en attente d’approbation : <b>${stats.totalPending || 0}</b>\n`;
 
         await safeEdit(ctx, msg, Markup.inlineKeyboard([[Markup.button.callback('◀️ Retour', 'admin_menu')]]));
     });
@@ -786,6 +786,7 @@ function setupAdminHandlers(bot) {
     });
 
     bot.action(/^admin_user_edit_(balance|points)_(.+)$/, async (ctx) => {
+        if (!(await isAdmin(ctx))) return ctx.answerCbQuery(t(ctx, 'msg_acc_s_r_serv_aux_ad', "❌ Accès réservé aux Admins"));
         const [field, uid] = ctx.match.slice(1);
         await ctx.answerCbQuery().catch(() => {});
         pendingUserEdit.set(ctx.from.id, { field, uid });
