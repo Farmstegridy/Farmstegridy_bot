@@ -1,3 +1,4 @@
+const { formatOrderItems } = require('../services/order_display');
 const { Markup } = require('telegraf');
 const {
     getProducts, createOrder, getUser, setLivreurStatus,
@@ -1484,8 +1485,10 @@ function setupOrderSystem(bot) {
                 const payIcon = pModes.find(m => m.id === paymentMethod.toLowerCase())?.icon || '💰';
                 const payLabel = pModes.find(m => m.id === paymentMethod.toLowerCase())?.label || paymentMethod;
 
+                const notificationItems = esc(formatOrderItems({ ...orderData, cart }) +
+                    (isPriority ? `\n🚀 Option Livraison Prioritaire (+${priorityFee.toFixed(2)}€)` : ''));
                 const baseNotifLivreur = (dbSettings.msg_order_notif_livreur || `🆕 <b>NOUVELLE COMMANDE !</b>\n\n📦 {product_list}\n📍 {address}\n{scheduled}\n💰 <b>{total}€ ({pay_icon} {pay_label})</b>`)
-                    .replace('{product_list}', esc(finalProductList))
+                    .replace('{product_list}', () => notificationItems)
                     .replace('{address}', esc(pending.address))
                     .replace('{scheduled}', (pending.scheduled_at ? `🕒 <b>Prévu pour : ${esc(pending.scheduled_at)}</b>` : `🕒 Dès que possible`))
                     .replace('{total}', finalPrice.toFixed(2))
@@ -1498,7 +1501,7 @@ function setupOrderSystem(bot) {
                     .replace('{badge}', badge)
                     .replace('{client_name}', esc(ctx.from.first_name))
                     .replace('{username}', (ctx.from.username ? esc(ctx.from.username) : 'Inconnu'))
-                    .replace('{product_list}', esc(finalProductList))
+                    .replace('{product_list}', () => notificationItems)
                     .replace('{address}', esc(pending.address))
                     .replace('{total}', finalPrice.toFixed(2))
                     .replace('{pay_icon}', payIcon)
@@ -1506,7 +1509,7 @@ function setupOrderSystem(bot) {
                     .replace('{order_id}', order.id);
 
                 const adminBtns = Markup.inlineKeyboard([
-                    [Markup.button.callback('🤝 ASSIGNER', `admin_order_assign_list_${order.id}`)],
+                    [Markup.button.callback('🤝 ASSIGNER', `ao_al_${order.id}`)],
                     [Markup.button.callback('⚙️ GÉRER', `admin_order_view_${order.id}`)]
                 ]).reply_markup;
 
@@ -1530,6 +1533,8 @@ function setupOrderSystem(bot) {
     });
 
     bot.action(/^confirm_payment_(.+)$/, async (ctx) => {
+        const { isAdmin } = require('./admin');
+        if (!(await isAdmin(ctx))) return ctx.answerCbQuery('❌ Accès réservé aux administrateurs.');
         const orderId = ctx.match[1];
         const order = await getOrder(orderId);
         if (!order) return ctx.answerCbQuery(t(ctx, 'msg_commande_introuvabl', "❌ Commande introuvable."));
@@ -1540,6 +1545,8 @@ function setupOrderSystem(bot) {
     });
 
     bot.action(/^reject_payment_(.+)$/, async (ctx) => {
+        const { isAdmin } = require('./admin');
+        if (!(await isAdmin(ctx))) return ctx.answerCbQuery('❌ Accès réservé aux administrateurs.');
         const orderId = ctx.match[1];
         const order = await getOrder(orderId);
         if (!order) return ctx.answerCbQuery(t(ctx, 'msg_commande_introuvabl', "❌ Commande introuvable."));
@@ -1802,7 +1809,7 @@ function setupOrderSystem(bot) {
         if (isLivreurRole && (order.status === 'pending' || order.status === 'supplier_pending')) {
             await ctx.answerCbQuery().catch(() => {});
             const text = `📦 <b>Mission disponible #${orderId.slice(-5)}</b>\n\n` +
-                `🛒 Produit : <b>${order.product_name}</b>\n` +
+                `🛒 <b>Articles</b>\n${esc(formatOrderItems(order))}\n\n` +
                 `📍 Adresse : <code>${order.address || 'Non spécifiée'}</code>\n` +
                 `💰 Total à encaisser : <b>${order.total_price}€</b>\n` +
                 `🕒 Créneau : <b>${order.scheduled_at ? order.scheduled_at : 'Dès que possible (ASAP)'}</b>\n\n` +
@@ -1864,7 +1871,7 @@ function setupOrderSystem(bot) {
         console.log(`[TakeOrder] Notifying driver ${ctx.from.id} for #${orderId}`);
         await safeEdit(ctx,
             `${settings.ui_icon_success} <b>Commande #${orderId.slice(-5)} acceptée !</b>\n\n` +
-            `📦 Produit : <b>${order.product_name}</b>\n` +
+            `🛒 <b>Articles</b>\n${esc(formatOrderItems(order))}\n\n` +
             `📍 Adresse : <code>${order.address}</code>\n` +
             (order.scheduled_at ? `🕒 <b>PRÉVU POUR : ${order.scheduled_at}</b>\n\n` : `🕒 Dès que possible\n\n`) +
             `💰 Total à encaisser : <b>${order.total_price}€</b>\n\n` +
@@ -2780,6 +2787,7 @@ function setupOrderSystem(bot) {
 
         // settings already defined above
         let detailText = `📦 <b>Détails Livraison #${orderId.slice(-5)}</b>\n\n` +
+            `🛒 <b>Articles</b>\n${esc(formatOrderItems(order))}\n\n` +
             `📍 Adresse : <code>${order.address}</code>\n` +
             `💰 À encaisser : <b>${order.total_price || 0}€</b>\n\n`;
 

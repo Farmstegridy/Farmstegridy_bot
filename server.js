@@ -1,3 +1,4 @@
+const { formatOrderItems } = require('./services/order_display');
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -58,7 +59,7 @@ function setBotInstance(bot) { _bot = bot; }
 function getBotInstance() { return _bot; }
 
 const JWT_SECRET = process.env.ENCRYPTION_KEY || process.env.SUPABASE_KEY || process.env.BOT_TOKEN || require('crypto').randomBytes(64).toString('hex');
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 const authLogs = [];
 
 
@@ -91,7 +92,7 @@ function createServer(port = 8080) {
 
     // Log all requests for debugging
     app.use((req, res, next) => {
-        console.log(`[HTTP] ${req.method} ${req.url} (from ${req.ip})`);
+        console.log(`[HTTP] ${req.method} ${req.path} (from ${req.ip})`);
         next();
     });
 
@@ -127,27 +128,16 @@ function createServer(port = 8080) {
 
     // ========== Authentication ==========
 
-    async function authMiddleware(req, res, next) {
-        const raw = req.headers.authorization?.replace('Bearer ', '') || req.query.token;
-        if (!raw) return res.status(401).json({ error: 'Token manquant' });
+    function authMiddleware(req, res, next) {
+        const token = req.get('Authorization')?.match(/^Bearer ([^\s]+)$/i)?.[1];
+        if (!token) return res.status(401).json({ error: 'Jeton administrateur requis' });
 
-        // 1. Essai JWT signé
         try {
-            jwt.verify(raw, JWT_SECRET);
-            return next();
+            const session = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+            if (session.role === 'admin') return next();
         } catch (_) {}
 
-        // 2. Rétrocompatibilité : token = mot de passe en clair (ancien comportement)
-        // Conservé uniquement pour la migration — supprimé après déploiement stable
-        try {
-            const settings = await getAppSettings();
-            if (raw === settings.admin_password || raw === ADMIN_PASSWORD) {
-                return next();
-            }
-        } catch (_) {}
-
-        console.warn(`[AUTH] Accès refusé — token invalide (IP: ${req.ip})`);
-        res.status(401).json({ error: 'Non autorisé' });
+        return res.status(401).json({ error: 'Non autorisé' });
     }
 
     // Health check pour Railway/Debug
@@ -157,12 +147,7 @@ function createServer(port = 8080) {
             time: new Date().toISOString(),
             branding: 'Thegreenvalley BOT',
             port: process.env.PORT || 'not-set',
-            env: process.env.RAILWAY_ENVIRONMENT || 'local',
-            proxies: {
-                http: process.env.http_proxy || process.env.HTTP_PROXY || 'not-set',
-                https: process.env.https_proxy || process.env.HTTPS_PROXY || 'not-set',
-                all: process.env.ALL_PROXY || process.env.all_proxy || 'not-set'
-            }
+            env: process.env.RAILWAY_ENVIRONMENT || 'local'
         });
     });
 
@@ -191,7 +176,10 @@ function createServer(port = 8080) {
 
     app.post('/api/login', loginLimiter, async (req, res) => {
         try {
-            const { password } = req.body;
+            const { password } = req.body || {};
+            if (typeof password !== 'string' || password.length === 0) {
+                return res.status(401).json({ error: 'Mot de passe incorrect' });
+            }
             let settings = {};
             try {
                 settings = await getAppSettings();
@@ -199,7 +187,7 @@ function createServer(port = 8080) {
                 console.error('⚠️ getAppSettings() a échoué, fallback sur ADMIN_PASSWORD:', e.message);
             }
 
-            if (password === settings.admin_password || password === ADMIN_PASSWORD) {
+            if (password === settings?.admin_password || password === ADMIN_PASSWORD) {
                 // Émet un JWT signé valable 12h — le mot de passe ne transite plus dans les requêtes
                 const token = jwt.sign(
                     { role: 'admin', iat: Math.floor(Date.now() / 1000) },
@@ -246,79 +234,53 @@ function createServer(port = 8080) {
         }
     }
 
-    app.get('/api/debug-auth-logs', (req, res) => {
+    app.get('/api/debug-auth-logs', authMiddleware, (req, res) => {
+        res.set('Cache-Control', 'no-store');
         res.json(authLogs);
     });
 
     app.post('/api/login-telegram', async (req, res) => {
-        const logEntry = {
-            timestamp: new Date().toISOString(),
-            ip: req.ip || req.socket?.remoteAddress,
-            initDataTruncated: req.body.initData ? (req.body.initData.substring(0, 100) + '...') : null,
-            initDataFullLength: req.body.initData ? req.body.initData.length : 0,
-            hasInitData: !!req.body.initData,
-            isValid: false
-        };
-        authLogs.push(logEntry);
-        if (authLogs.length > 50) authLogs.shift();
+        res.on('finish', () => {
+            authLogs.push({ timestamp: new Date().toISOString(), status: res.statusCode });
+            if (authLogs.length > 50) authLogs.shift();
+        });
 
         try {
-            const { initData } = req.body;
-            if (!initData) {
-                logEntry.error = 'initData manquant';
+            const { initData } = req.body || {};
+            if (typeof initData !== 'string' || !initData) {
                 return res.status(400).json({ error: 'initData manquant' });
             }
 
             let token = process.env.BOT_TOKEN;
-            const settings = await getAppSettings().catch((err) => {
-                logEntry.getSettingsError = err.message;
-                return {};
-            });
+            const settings = await getAppSettings().catch(() => ({}));
             if (settings && settings.telegram_token) {
                 token = settings.telegram_token;
             }
-            logEntry.tokenUsed = token ? (token.substring(0, 10) + '...') : null;
 
             if (!token) {
-                logEntry.error = 'Bot token introuvable';
                 console.error('[AUTH-TG] Bot token introuvable');
                 return res.status(500).json({ error: 'Configuration serveur incomplète' });
             }
 
             const isValid = verifyTelegramWebAppData(initData, token);
-            logEntry.isValid = isValid;
             if (!isValid) {
-                logEntry.error = 'Signature initData invalide';
                 console.warn('[AUTH-TG] Signature initData invalide');
                 return res.status(401).json({ error: 'Signature invalide' });
             }
 
             const params = new URLSearchParams(initData);
             const userStr = params.get('user');
-            logEntry.hasUserStr = !!userStr;
             if (!userStr) {
-                logEntry.error = 'Utilisateur non spécifié dans initData';
                 return res.status(400).json({ error: 'Utilisateur non spécifié' });
             }
 
             const tgUser = JSON.parse(userStr);
-            logEntry.tgUser = tgUser;
             const userId = `telegram_${tgUser.id}`;
-            logEntry.userId = userId;
 
             const { getUser } = require('./services/database');
-            const user = await getUser(userId).catch(err => {
-                logEntry.getUserError = err.message;
-                return null;
-            });
-            logEntry.foundUser = !!user;
-            if (user) {
-                logEntry.userIsAdmin = !!user.is_admin;
-                logEntry.userFirstName = user.first_name;
-            }
+            const user = await getUser(userId);
 
             if (!user || !user.is_admin) {
-                logEntry.error = `Accès refusé pour ${userId} (non-admin)`;
                 console.warn(`[AUTH-TG] Accès refusé pour ${userId} (non-admin)`);
                 return res.status(403).json({ error: 'Accès réservé aux administrateurs' });
             }
@@ -330,11 +292,9 @@ function createServer(port = 8080) {
                 { expiresIn: '12h' }
             );
 
-            logEntry.success = true;
             console.log(`[AUTH-TG] Connexion automatique admin réussie pour ${user.first_name || ''} (${userId})`);
             return res.json({ success: true, token: jwtToken });
         } catch (e) {
-            logEntry.error = e.message;
             console.error('❌ Erreur auto-login Telegram:', e);
             return res.status(500).json({ error: 'Erreur serveur' });
         }
@@ -1769,6 +1729,7 @@ function createServer(port = 8080) {
             }
 
             // On construit la liste textuelle des produits (comme le fait le bot)
+            const { esc } = require('./services/utils');
             const productListStr = items.map(it => `${it.name} (x${it.qty})`).join(', ');
             const totalQty = Math.ceil(items.reduce((acc, it) => acc + (parseFloat(it.qty) || 1), 0));
 
@@ -1857,7 +1818,7 @@ function createServer(port = 8080) {
                 const promoStr = promoCode ? `\n🏷️ Code Promo : <b>${promoCode}</b> (-${appliedPromoDiscount}€)` : '';
                 const adminMsg = `🛒 <b>NOUVELLE COMMANDE (MINI APP)</b>\n\n` +
                                  `👤 Client : ${user?.first_name || userId}\n` +
-                                 `📦 Produits : ${productListStr}\n` +
+                                 `📦 <b>Articles</b>\n${esc(formatOrderItems(orderData))}\n` +
                                  `💰 Total à payer : <b>${total}€</b>` + promoStr + `\n` +
                                  `📍 Adresse : <i>${address}</i>\n` +
                                  `📝 Note : ${note || 'Aucune'}\n\n` +
@@ -1912,6 +1873,7 @@ function createServer(port = 8080) {
                 return {
                     ...o,
                     cart,
+                    items_display: formatOrderItems({ ...o, cart }),
                     chatHistory: activeChatHistory ? activeChatHistory.get(o.id) : null
                 };
             }));
@@ -1926,7 +1888,7 @@ function createServer(port = 8080) {
             const { userId } = req.query;
             const { getLivreurHistory } = require('./services/database');
             const history = await getLivreurHistory(userId);
-            res.json(history);
+            res.json(history.map(order => ({ ...order, items_display: formatOrderItems(order) })));
         } catch (e) {
             res.status(500).json({ error: e.message });
         }
@@ -1948,7 +1910,7 @@ function createServer(port = 8080) {
                         return { ...item, name: tName };
                     }));
                 }
-                return { ...o, cart };
+                return { ...o, cart, items_display: formatOrderItems({ ...o, cart }) };
             }));
             res.json(enriched);
         } catch (e) {

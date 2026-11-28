@@ -6012,7 +6012,20 @@
 
 
         async function viewDiagnosticLogs() {
-            window.open(`/api/debug/logs?token=${TOKEN}`, '_blank');
+            const tab = window.open('about:blank', '_blank');
+            if (!tab) return showToast('Autorisez l’ouverture de la fenêtre de diagnostic.', 'error');
+            tab.opener = null;
+            const output = tab.document.createElement('pre');
+            tab.document.body.appendChild(output);
+            try {
+                const response = await fetch('/api/debug/logs', {
+                    headers: { Authorization: `Bearer ${TOKEN}` }
+                });
+                if (!response.ok) throw new Error('Accès aux journaux refusé.');
+                output.textContent = await response.text();
+            } catch (error) {
+                output.textContent = error.message;
+            }
         }
 
         function initDragAndDrop(zoneId, previewId, urlInputId, typeInputId = null, type) {

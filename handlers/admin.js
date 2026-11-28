@@ -1,3 +1,4 @@
+const { formatOrderItems } = require('../services/order_display');
 const { Markup } = require('telegraf');
 const { broadcastMessage } = require('../services/broadcast');
 const {
@@ -135,13 +136,29 @@ async function hasAccess(ctx) {
 
 async function handleAdminLogin(ctx, password) {
     const settings = ctx.state?.settings || await getAppSettings();
-    if (password === settings?.admin_password || password === process.env.ADMIN_PASSWORD || password === '1234') {
+    const hasPassword = typeof password === 'string' && password.length > 0;
+    if (hasPassword && (password === settings?.admin_password || password === process.env.ADMIN_PASSWORD)) {
         const adminKey = String(ctx.from.id).match(/\d+/g)?.[0] || String(ctx.from.id);
         authenticatedAdmins.set(adminKey, true);
         return showAdminMenu(ctx);
     } else {
         return safeEdit(ctx, '❌ Mot de passe incorrect.');
     }
+}
+
+const adminOrderStatuses = {
+    pending: '⏳ En attente',
+    awaiting_payment: '💳 Paiement en attente',
+    supplier_pending: '📦 En préparation',
+    taken: '🚴 Livreur assigné',
+    delivering: '🚴 En livraison',
+    arrived: '📍 Livreur arrivé',
+    delivered: '✅ Livrée',
+    cancelled: '❌ Annulée'
+};
+
+function adminOrderStatus(status) {
+    return Object.hasOwn(adminOrderStatuses, status) ? adminOrderStatuses[status] : '⚪ Statut non renseigné';
 }
 
 function setupAdminHandlers(bot) {
@@ -248,7 +265,7 @@ function setupAdminHandlers(bot) {
             try {
                 await updateAppSettings({ admin_password: newPass });
                 pendingPasswordReset.delete(userId);
-                return ctx.reply(`✅ <b>MOT DE PASSE MIS À JOUR</b>\n\nNouveau pass : <code>${newPass}</code>`, { parse_mode: 'HTML' });
+                return ctx.reply('✅ Mot de passe mis à jour.', { parse_mode: 'HTML' });
             } catch (e) { return ctx.reply(t(ctx, 'msg_erreur_de_mise_jour', "❌ Erreur de mise à jour.")); }
         }
 
@@ -493,8 +510,7 @@ function setupAdminHandlers(bot) {
 
         const buttons = orders.map(o => {
             const shortId = o.id.slice(-6);
-            const icon = o.status === 'delivered' ? '✅' : (o.status === 'pending' ? '⏳' : '❌');
-            return [Markup.button.callback(`${icon} #${shortId} - ${o.total_price}€ - ${o.first_name || 'Cl'}`, `ao_v_${o.id}`)];
+            return [Markup.button.callback(`${adminOrderStatus(o.status)} · #${shortId} · ${o.first_name || 'Client'} · ${o.total_price} €`, `ao_v_${o.id}`)];
         });
         buttons.push([Markup.button.callback('◀️ Retour', 'admin_menu')]);
 
@@ -502,29 +518,43 @@ function setupAdminHandlers(bot) {
     });
 
     bot.action(/^ao_v_(.+)$/, async (ctx) => {
+        if (!(await isAdmin(ctx))) return ctx.answerCbQuery('❌ Accès réservé aux administrateurs.');
         const orderId = ctx.match[1];
         const order = await getOrder(orderId);
         if (!order) return ctx.answerCbQuery(t(ctx, 'msg_introuvable', "❌ Introuvable"));
         await ctx.answerCbQuery().catch(() => {});
 
-        const msg = `📑 <b>Commande #${orderId.slice(-8)}</b>\n\n` +
-            `👤 Client : ${order.first_name} (@${order.username})\n` +
-            `🛒 Produit : ${order.product_name} x${order.quantity}\n` +
-            `📍 Adresse : ${order.address || 'Non renseignée'}\n` +
-            (order.scheduled_at ? `🕒 <b>LIVRAISON PRÉVUE : ${order.scheduled_at}</b>\n` : `🚀 <b>ASAP</b>\n`) +
-            `💰 Total : ${order.total_price}€\n` +
-            (order.livreur_name ? `🚴 Livreur : ${order.livreur_name}\n` : '') +
-            `🔘 Statut : <b>${order.status.toUpperCase()}</b>`;
+        const username = order.username && order.username.toLowerCase() !== 'inconnu'
+            ? ` (@${esc(order.username)})`
+            : '';
+        const msg = [
+            `📦 <b>Commande #${esc(orderId.slice(-6))}</b>`,
+            `<b>${adminOrderStatus(order.status)}</b>`,
+            '',
+            `<b>Client</b> · ${esc(order.first_name || 'Non renseigné')}${username}`,
+            '',
+            '<b>🛒 Articles</b>',
+            esc(formatOrderItems(order)),
+            '',
+            '<b>📍 Livraison</b>',
+            esc(order.address || 'Adresse non renseignée'),
+            order.scheduled_at ? `Prévue le ${esc(order.scheduled_at)}` : 'Dès que possible',
+            `Livreur : ${esc(order.livreur_name || 'Non assigné')}`,
+            '',
+            `<b>💶 Total · ${esc(String(order.total_price))} €</b>`
+        ].join('\n');
 
         const buttons = [
-            [Markup.button.callback('🤝 ASSIGNER LIVREUR', `ao_al_${orderId}`)],
-            [Markup.button.callback('✅ LIVRÉE', `ao_s_${orderId}_delivered`), Markup.button.callback('❌ ANNULÉE', `ao_s_${orderId}_cancelled`)],
-            [Markup.button.callback('◀️ Retour', 'admin_orders')]
+            [Markup.button.callback('🤝 Assigner un livreur', `ao_al_${orderId}`)],
+            [Markup.button.callback('✅ Marquer comme livrée', `ao_s_${orderId}_delivered`)],
+            [Markup.button.callback('❌ Annuler la commande', `ao_s_${orderId}_cancelled`)],
+            [Markup.button.callback('◀️ Retour aux commandes', 'admin_orders')]
         ];
         await safeEdit(ctx, msg, Markup.inlineKeyboard(buttons));
     });
 
     bot.action(/^ao_al_(.+)$/, async (ctx) => {
+        if (!(await isAdmin(ctx))) return ctx.answerCbQuery('❌ Accès réservé aux administrateurs.');
         const orderId = ctx.match[1];
         await ctx.answerCbQuery().catch(() => {});
         const livreurs = await searchLivreurs('');
@@ -541,6 +571,7 @@ function setupAdminHandlers(bot) {
     });
 
     bot.action(/^ao_da_(.+?)::(.+)$/, async (ctx) => {
+        if (!(await isAdmin(ctx))) return ctx.answerCbQuery('❌ Accès réservé aux administrateurs.');
         const [, orderId, lid] = ctx.match;
         const livreur = await getUser(lid);
         if (!livreur) return ctx.answerCbQuery(t(ctx, 'msg_erreur', "❌ Erreur"));
@@ -554,10 +585,11 @@ function setupAdminHandlers(bot) {
         return bot.handleUpdate({ callback_query: { data: `ao_v_${orderId}`, from: ctx.from } });
     });
 
-    bot.action(/^ao_s_(.+)_(.+)$/, async (ctx) => {
+    bot.action(/^ao_s_(.+)_(delivered|cancelled)$/, async (ctx) => {
+        if (!(await isAdmin(ctx))) return ctx.answerCbQuery('❌ Accès réservé aux administrateurs.');
         const [, orderId, status] = ctx.match;
         await updateOrderStatus(orderId, status);
-        await ctx.answerCbQuery(`✅ Statut mis à jour : ${status}`);
+        await ctx.answerCbQuery(`✅ Statut mis à jour : ${adminOrderStatus(status)}`);
         return bot.handleUpdate({ callback_query: { data: `ao_v_${orderId}`, from: ctx.from } });
     });
 

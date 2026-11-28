@@ -5,6 +5,7 @@
     <meta name="google" content="notranslate">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#080b09">
     <title>Farmstegridy</title>
     <link rel="icon" href="/public/img/logo.png">
     <script>
@@ -21,11 +22,13 @@
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg: #000000;
-            --accent: #1e3a8a;
-            --accent-glow: rgba(30, 58, 138, 0.5);
-            --secondary: #0096ff;
-            --secondary-glow: rgba(0, 150, 255, 0.4);
+            --bg: #080b09;
+            --on-accent: #080b09;
+            color-scheme: dark;
+            --accent: #55ff78;
+            --accent-glow: rgba(85, 255, 120, 0.23);
+            --secondary: #a3ecc2;
+            --secondary-glow: rgba(163, 236, 194, 0.14);
             --card: rgba(255, 255, 255, 0.04);
             --border: rgba(255, 255, 255, 0.08);
             --glass: blur(35px) saturate(220%);
@@ -37,6 +40,14 @@
         body {
             background: var(--bg); color: #fff; padding: 0; margin: 0; overflow-x: hidden;
             min-height: 100vh;
+        }
+
+        :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+        .search-bar:focus-within { border-color: var(--accent); }
+
+        @media (prefers-reduced-motion: reduce) {
+            .aurora-bg { animation: none !important; }
+            .stagger-item { animation: none !important; opacity: 1 !important; }
         }
 
         /* SHADERS & ADVANCED ANIMATIONS */
@@ -57,9 +68,9 @@
         .aurora-bg {
             position: fixed;
             top: -50%; left: -50%; width: 200%; height: 200%;
-            background: radial-gradient(circle at 50% 50%, rgba(30,58,138,0.15) 0%, transparent 50%),
+            background: radial-gradient(circle at 50% 50%, rgba(85,255,120,0.15) 0%, transparent 50%),
                         radial-gradient(circle at 80% 20%, rgba(0,255,80,0.08) 0%, transparent 40%),
-                        radial-gradient(circle at 20% 80%, rgba(255,0,80,0.08) 0%, transparent 40%);
+                        radial-gradient(circle at 20% 80%, rgba(85,255,120,0.04) 0%, transparent 40%);
             background-size: 200% 200%;
             animation: aurora 15s ease-in-out infinite;
             z-index: -1;
@@ -86,7 +97,7 @@
             align-items: flex-start; z-index: 9000; padding-top: 15px;
         }
         .nav-item { display: flex; flex-direction: column; align-items: center; gap: 6px; opacity: 0.3; transition: 0.4s; width: 25%; }
-        .nav-item.active { opacity: 1; color: #fff; transform: translateY(-4px); }
+        .nav-item.active { opacity: 1; color: var(--accent); transform: translateY(-4px); }
         .nav-icon { font-size: 26px; transition: 0.3s; position: relative; display: flex; align-items: center; justify-content: center; }
         .nav-item.active .nav-icon::after { content: ''; position: absolute; width: 40px; height: 40px; background: var(--accent-glow); filter: blur(15px); z-index: -1; border-radius: 50%; }
         .nav-label { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 1.5px; }
@@ -126,7 +137,7 @@
         .cat-chip { padding: 8px 16px; background: var(--card); border: 1px solid var(--border); border-radius: 100px; font-size: 11px; font-weight: 700; white-space: nowrap; transition: 0.3s; }
         .cat-chip.active { background: #fff; color: #000; border-color: #fff; }
         .del-tag { background: var(--card); border: 1px solid var(--border); border-radius: 100px; padding: 6px 12px; font-size: 11px; font-weight: 700; white-space: nowrap; cursor: pointer; transition: 0.3s; flex-shrink: 0; }
-        .del-tag.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+        .del-tag.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 
         /* GRID */
         .main-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 20px 180px 20px; }
@@ -230,7 +241,7 @@
         button, .btn-primary, .order-card, .product-card, .category-chip { transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), filter 0.2s; cursor: pointer; }
         button:active, .btn-primary:active, .product-card:active, .order-card:active { transform: scale(0.96) !important; filter: brightness(0.9); }
 
-        .btn-primary { width: 100%; height: 50px; background: #fff; color: #000; border: none; border-radius: 14px; font-size: 14px; font-weight: 900; }
+        .btn-primary { width: 100%; height: 50px; background: var(--accent); color: var(--on-accent); border: none; border-radius: 14px; font-size: 14px; font-weight: 900; }
         
         #loading-screen { position: fixed; inset: 0; background: #000; z-index: 20000; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: 0.5s; }
         .loader-bar { width: 120px; height: 2px; background: rgba(255,255,255,0.05); border-radius: 10px; margin-top: 20px; overflow: hidden; }
@@ -349,7 +360,7 @@
                 <i class="notranslate ph-fill ph-headset" style="font-size:20px; color:var(--text);"></i>
             </div>
         </div>
-        <div style="background:var(--accent); color:#fff; padding:12px 15px; border-radius:12px; font-weight:800; font-size:12px; display:flex; align-items:center; gap:10px; margin-bottom:20px; cursor:pointer;" onclick="openGlobalSupportModal()">
+        <div style="background:var(--accent); color:var(--on-accent); padding:12px 15px; border-radius:12px; font-weight:800; font-size:12px; display:flex; align-items:center; gap:10px; margin-bottom:20px; cursor:pointer;" onclick="openGlobalSupportModal()">
             <i class="notranslate ph-fill ph-chat-circle-dots" style="font-size:18px;"></i>
             <span data-i18n="help_order_banner">Besoin d'aide avec une commande ? Discutez avec nous !</span>
         </div>
@@ -428,7 +439,7 @@
             </div>
         </div>
 
-        <button onclick="confirmDeleteAccount()" style="width:100%; background:none; border:1px solid rgba(30,58,138,0.3); height:50px; border-radius:18px; color:var(--accent); font-size:12px; font-weight:800; letter-spacing:1px;"><i class="notranslate ph-fill ph-trash"></i><span data-i18n="delete_account"> SUPPRIMER MON COMPTE</span></button>
+        <button onclick="confirmDeleteAccount()" style="width:100%; background:none; border:1px solid rgba(255,143,154,0.3); height:50px; border-radius:18px; color:#ff8f9a; font-size:12px; font-weight:800; letter-spacing:1px;"><i class="notranslate ph-fill ph-trash"></i><span data-i18n="delete_account"> SUPPRIMER MON COMPTE</span></button>
     </div>
 
     <div class="cart-float" id="cart-bar" onclick="openCheckout()">
@@ -470,7 +481,7 @@
             <div style="padding:25px;">
                 <div id="p-name" style="font-size:28px; font-weight:900; margin-bottom:10px;"><span data-i18n="product">Produit</span></div>
                 <div id="p-price" style="font-size:24px; font-weight:900; color:var(--accent); margin-bottom:15px;">0.00€</div>
-                <div id="p-promo-encart" style="display:none; background:linear-gradient(135deg, rgba(255,170,0,0.15), rgba(30,58,138,0.15)); border:1px solid #ffaa00; color:#ffaa00; font-size:12px; font-weight:900; padding:8px 12px; border-radius:10px; margin-bottom:15px;"></div>
+                <div id="p-promo-encart" style="display:none; background:linear-gradient(135deg, rgba(255,170,0,0.15), rgba(85,255,120,0.15)); border:1px solid #ffaa00; color:#ffaa00; font-size:12px; font-weight:900; padding:8px 12px; border-radius:10px; margin-bottom:15px;"></div>
                 <div id="p-desc" style="font-size:14px; opacity:0.6; line-height:1.6; margin-bottom:30px;" data-i18n="Description...">Description...</div>
                 
                 <div id="p-options-title" style="font-size:11px; font-weight:900; opacity:0.3; letter-spacing:1px; margin-bottom:15px;"><span data-i18n="available_formats">FORMATS DISPONIBLES 📦</span></div>
@@ -533,7 +544,7 @@
         <div style="padding:20px; flex:1; overflow-y:auto;" id="checkout-content"></div>
         <div id="checkout-footer" style="padding:20px; border-top:1px solid var(--border); display:none">
              <div id="checkout-total-row" style="display:flex; justify-content:space-between; margin-bottom:15px; font-weight:900;"><span><span data-i18n="total_caps">TOTAL :</span></span><span id="final-total" style="color:var(--accent); font-size:22px;">0.00€</span></div>
-             <button class="btn-primary" id="btn-next" style="background:var(--accent); color:#fff;" onclick="nextStep()"><span data-i18n="validate_order">VALIDER LA COMMANDE</span></button>
+             <button class="btn-primary" id="btn-next" style="background:var(--accent); color:var(--on-accent);" onclick="nextStep()"><span data-i18n="validate_order">VALIDER LA COMMANDE</span></button>
              <p id="checkout-back" onclick="prevStep()" style="text-align:center; margin-top:15px; font-size:13px; font-weight:800; opacity:0.3; display:none;"><span data-i18n="back_caps">RETOUR</span></p>
         </div>
     </div>
@@ -988,7 +999,7 @@
                 let badgeHtml = '';
                 const ageDays = p.created_at ? (Date.now() - new Date(p.created_at).getTime()) / (1000*3600*24) : 0;
                 if (ageDays < 5 && ageDays >= 0) {
-                    badgeHtml = `<div style="position:absolute; top:10px; left:10px; background:var(--accent); color:#fff; font-size:10px; font-weight:900; padding:4px 8px; border-radius:8px; box-shadow:0 4px 10px rgba(30,58,138,0.5); animation: pulse 2s infinite;">${t('badge_new', {default: 'NOUVEAU 🔥'})}</div>`;
+                    badgeHtml = `<div style="position:absolute; top:10px; left:10px; background:var(--accent); color:var(--on-accent); font-size:10px; font-weight:900; padding:4px 8px; border-radius:8px; box-shadow:0 4px 10px rgba(85,255,120,0.5); animation: pulse 2s infinite;">${t('badge_new', {default: 'NOUVEAU 🔥'})}</div>`;
                 } else if (Math.random() > 0.8) {
                     badgeHtml = `<div style="position:absolute; top:10px; left:10px; background:#00ff88; color:#000; font-size:10px; font-weight:900; padding:4px 8px; border-radius:8px; box-shadow:0 4px 10px rgba(0,255,136,0.3);">${t('badge_bestseller', {default: 'BESTSELLER ⭐'})}</div>`;
                 } else if (getAvailableQuantity(p) > 0 && getAvailableQuantity(p) < 10) {
@@ -1005,7 +1016,7 @@
                         ${mediaHtml}
                         <div style="position:absolute; bottom:10px; left:10px; background:rgba(0,0,0,0.6); backdrop-filter:blur(5px); padding:4px 8px; border-radius:8px; font-size:10px; font-weight:900; color:#ffaa00;"><i class="notranslate ph-fill ph-star"></i> ${rating}</div>
                         <div style="position:absolute; top:10px; right:10px; background:rgba(0,0,0,0.6); backdrop-filter:blur(5px); padding:6px; border-radius:50%; font-size:16px; display:flex; align-items:center; justify-content:center; cursor:pointer;" onclick="toggleFavorite('${p.id}', event)">
-                            <i class="notranslate ${favorites.includes(p.id) ? 'ph-fill ph-heart' : 'ph-bold ph-heart'}" style="${favorites.includes(p.id) ? 'color:#1e3a8a;' : 'color:#fff;'}"></i>
+                            <i class="notranslate ${favorites.includes(p.id) ? 'ph-fill ph-heart' : 'ph-bold ph-heart'}" style="${favorites.includes(p.id) ? 'color:var(--accent);' : 'color:#fff;'}"></i>
                         </div>
                         ${badgeHtml}
                     </div>
@@ -1094,7 +1105,7 @@
                     let progressPct = 33;
                     if (o.status === 'delivered') { color = '#00ff88'; icon = '<i class="notranslate ph-fill ph-check-circle"></i>'; text = t('status_delivered'); progressPct = 100; }
                     else if (o.status === 'taken') { color = 'var(--secondary)'; icon = '<i class="notranslate ph-fill ph-truck"></i>'; text = t('status_en_route'); progressPct = 66; }
-                    else if (o.status === 'cancelled') { color = '#1e3a8a'; icon = '<i class="notranslate ph-fill ph-x-circle"></i>'; text = t('status_cancelled'); progressPct = 0; }
+                    else if (o.status === 'cancelled') { color = '#ff8f9a'; icon = '<i class="notranslate ph-fill ph-x-circle"></i>'; text = t('status_cancelled'); progressPct = 0; }
 
                     const progressBar = o.status !== 'cancelled' ? `
                         <div style="margin:15px 0;">
@@ -1137,7 +1148,7 @@
                     
                     const btnNoter = ['delivered'].includes(o.status) && !o.feedback_rating ? `<button class="btn-primary" style="margin-top:10px; background:var(--card); border:1px solid var(--accent); color:var(--accent); height:40px;" onclick="openRating('${o.id}')"><i class="notranslate ph-fill ph-star"></i> ${t('rate_btn', {default: 'NOTER'})}</button>` : '';
                     const btnReorder = `<button class="btn-primary" style="flex:1; background:none; border:1px solid var(--border); color:#fff; height:40px;" onclick="reorder('${o.id}')"><i class="notranslate ph-fill ph-arrows-clockwise"></i> ${t('btn_reorder')}</button>`;
-                    const btnCancel = (o.status === 'pending') ? `<button class="btn-primary" style="margin-top:10px; background:rgba(30,58,138,0.1); border:1px solid rgba(30,58,138,0.5); color:#1e3a8a; height:40px;" onclick="cancelOrder('${o.id}')"><i class="notranslate ph-bold ph-x"></i> ${t('btn_cancel')}</button>` : '';
+                    const btnCancel = (o.status === 'pending') ? `<button class="btn-primary" style="margin-top:10px; background:rgba(255,143,154,0.1); border:1px solid rgba(255,143,154,0.5); color:#ff8f9a; height:40px;" onclick="cancelOrder('${o.id}')"><i class="notranslate ph-bold ph-x"></i> ${t('btn_cancel')}</button>` : '';
 
                     const d = document.createElement('div'); d.className = 'order-card';
                     d.setAttribute('data-id', o.id);
@@ -1340,8 +1351,6 @@
                     const pr = f.pr;
                     const d = document.createElement('div');
                     d.style = "background:rgba(255,255,255,0.05); padding:15px; border-radius:20px; text-align:center; border:2px solid transparent; cursor:pointer;";
-                    d.onclick = () => { activeOption = { m, pr }; document.querySelectorAll('#p-options div').forEach(o => o.style.borderColor = 'transparent'); d.style.borderColor = '#fff'; };
-                    
                     let qtyLabel = "";
                     if (q % 1 === 0) {
                         qtyLabel = `${q}${activeProduct.unit || 'g'}`;
@@ -1349,9 +1358,11 @@
                         qtyLabel = `${q.toFixed(1).replace('.0','')}${activeProduct.unit || 'g'}`;
                     }
 
+                    const option = { m, pr, label: qtyLabel };
+                    d.onclick = () => { activeOption = option; document.querySelectorAll('#p-options div').forEach(o => o.style.borderColor = 'transparent'); d.style.borderColor = '#fff'; };
                     d.innerHTML = `<div style="font-weight:800; font-size:15px;">${qtyLabel}</div><div style="font-weight:900; color:var(--accent);">${pr.toFixed(0)}€</div>`;
                     cont.appendChild(d);
-                    if (Math.abs(q - uv) < 0.01) { activeOption = { m, pr }; d.style.borderColor = '#fff'; }
+                    if (Math.abs(q - uv) < 0.01) { activeOption = option; d.style.borderColor = '#fff'; }
                 });
             }
 
@@ -1384,7 +1395,7 @@
                     <div id="review-media-preview" style="font-size:11px; opacity:0.6; margin-top:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
                 </div>
 
-                <button class="btn-primary" id="btn-submit-review" style="background:var(--accent); color:#fff;" onclick="submitProductReview('${pid}')">${t('send_review_btn', {default: "ENVOYER L'AVIS"})}</button>
+                <button class="btn-primary" id="btn-submit-review" style="background:var(--accent); color:var(--on-accent);" onclick="submitProductReview('${pid}')">${t('send_review_btn', {default: "ENVOYER L'AVIS"})}</button>
             `;
             openCustomModal('VOTRE AVIS', html);
             window.currentReviewRating = 5;
@@ -1497,7 +1508,7 @@
                             <div style="font-size:12px; opacity:0.8;">${r.text}</div>
                             ${mediaHtml}
                             <div style="margin-top:10px; text-align:right;">
-                                <button class="btn-primary" style="background:rgba(30,58,138,0.1); border:1px solid rgba(30,58,138,0.5); color:#1e3a8a; padding:5px 10px; height:auto; font-size:11px; display:inline-block; width:auto;" onclick="deleteUserReview('${r.id}')"><i class="notranslate ph-bold ph-trash"></i> ${t('delete_btn', {default: 'SUPPRIMER'})}</button>
+                                <button class="btn-primary" style="background:rgba(255,143,154,0.1); border:1px solid rgba(255,143,154,0.5); color:#ff8f9a; padding:5px 10px; height:auto; font-size:11px; display:inline-block; width:auto;" onclick="deleteUserReview('${r.id}')"><i class="notranslate ph-bold ph-trash"></i> ${t('delete_btn', {default: 'SUPPRIMER'})}</button>
                             </div>
                         </div>
                     `;
@@ -1608,8 +1619,10 @@
         function addSelectionToCart() {
             const cid = `${activeProduct.id}_${activeOption.m}`;
             const ex = cart.find(i => i.cid === cid);
-            if (ex) ex.n++;
-            else cart.push({ cid, id: activeProduct.id, name: activeProduct.name, pr: activeOption.pr, m: activeOption.m, label: activeOption.label, unit: activeProduct.unit || 'g', n: 1 });
+            if (ex) {
+                ex.n++;
+                ex.label = activeOption.label;
+            } else cart.push({ cid, id: activeProduct.id, name: activeProduct.name, pr: activeOption.pr, m: activeOption.m, label: activeOption.label, unit: activeProduct.unit || 'g', n: 1 });
             safeSetStorage('stb_cart', cart);
             updateCartUI(); closeSelectionModal(); closeProductModal(); tg.HapticFeedback.notificationOccurred('success');
             
@@ -1850,13 +1863,13 @@
                             <div style="width: 120px; flex-shrink: 0; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; scroll-snap-align: start; cursor: pointer;" onclick="openProductModal('${p.id}')">
                                 <div style="width: 100%; height: 90px; background: #111; position: relative;">
                                     <img src="${getImgUrl(p) || `/public/img/logo.png`}" style="width:100%; height:100%; object-fit:cover;">
-                                    <div style="position:absolute; bottom:5px; right:5px; background:var(--accent); color:#fff; font-size:8px; font-weight:900; padding:3px 6px; border-radius:6px; box-shadow:0 2px 5px rgba(30,58,138,0.5);">+ ${t("recommended", "RECOMMANDÉ")}</div>
+                                    <div style="position:absolute; bottom:5px; right:5px; background:var(--accent); color:var(--on-accent); font-size:8px; font-weight:900; padding:3px 6px; border-radius:6px; box-shadow:0 2px 5px rgba(85,255,120,0.5);">+ ${t("recommended", "RECOMMANDÉ")}</div>
                                 </div>
                                 <div style="padding: 10px;">
                                     <div style="font-size: 11px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px;">${p.name}</div>
                                     <div style="display: flex; justify-content: space-between; align-items: center;">
                                         <div style="font-size: 12px; font-weight: 900; color: var(--accent);">${p.price}€</div>
-                                        <div style="background: var(--accent); color: #fff; border: none; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;" onclick="quickAdd('${p.id}'); event.stopPropagation();"><i class="notranslate ph-bold ph-plus" style="font-size:12px;"></i></div>
+                                        <div style="background: var(--accent); color: var(--on-accent); border: none; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;" onclick="quickAdd('${p.id}'); event.stopPropagation();"><i class="notranslate ph-bold ph-plus" style="font-size:12px;"></i></div>
                                     </div>
                                 </div>
                             </div>
@@ -1872,7 +1885,7 @@
                         <div style="font-weight:900; font-size:11px; opacity:0.6; margin-bottom:10px; letter-spacing:1px; color:var(--accent);">🏷️ ${t("promo_title", "CODE PROMO OU PARRAINAGE")}</div>
                         <div style="display:flex; gap:8px;">
                             <input type="text" id="checkout-promo-input" placeholder="${t('promo_placeholder', 'Saisir le code...')}" value="${appliedPromoCode}" style="flex:1; background:rgba(0,0,0,0.5); border:1px solid var(--border); border-radius:12px; color:#fff; padding:10px 15px; font-size:13px; outline:none; text-transform:uppercase;">
-                            <button class="btn-primary" onclick="applyPromoCode()" style="width:auto; padding:0 15px; background:var(--accent); color:#fff; height:40px; font-size:12px; border-radius:12px; font-weight:800;" >${t("apply", "APPLIQUER")}</button>
+                            <button class="btn-primary" onclick="applyPromoCode()" style="width:auto; padding:0 15px; background:var(--accent); color:var(--on-accent); height:40px; font-size:12px; border-radius:12px; font-weight:800;" >${t("apply", "APPLIQUER")}</button>
                         </div>
                         ${appliedPromoDiscount > 0 ? `<div style="color:#00ff88; font-size:11px; font-weight:800; margin-top:8px;">${t("promo_active", "✅ Code actif : -{discount}€ appliqués sur ce panier", {discount: appliedPromoDiscount})}</div>` : ''}
                     </div>
@@ -2043,7 +2056,15 @@
 
                 const orderData = {
                     userId: `telegram_${uid}`,
-                    items: cart.map(i => ({ id: i.id, name: i.name, qty: i.m * i.n, price: i.pr, totalPrice: i.pr * i.n })),
+                    items: cart.map(i => ({
+                        id: i.id,
+                        name: i.name,
+                        qty: i.m * i.n,
+                        price: i.pr,
+                        totalPrice: i.pr * i.n,
+                        orderCount: i.n,
+                        orderFormat: i.label
+                    })),
                     total: Math.max(0, subTotAfterPromo - discount),
                     discount: appliedPromoDiscount + discount,
                     promoCode: appliedPromoCode,
@@ -2195,7 +2216,7 @@
                 <div style="background:var(--card); border:1px solid ${idx === 0 ? 'var(--accent)' : 'var(--border)'}; border-radius:15px; padding:15px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
                     <div style="flex:1; cursor:pointer;" onclick="showAddressActions('${a.id}')">
                         <div style="font-weight:900; font-size:14px; margin-bottom:2px; display:flex; align-items:center; gap:5px;">
-                            ${a.name} ${idx === 0 ? `<span style="font-size:9px; background:var(--accent); color:#fff; padding:2px 5px; border-radius:4px;">${t('default_badge', {default: 'PAR DÉFAUT'})}</span>` : ''}
+                            ${a.name} ${idx === 0 ? `<span style="font-size:9px; background:var(--accent); color:var(--on-accent); padding:2px 5px; border-radius:4px;">${t('default_badge', {default: 'PAR DÉFAUT'})}</span>` : ''}
                         </div>
                         <div style="font-size:12px; opacity:0.7;">${a.address}</div>
                         ${a.digicode ? `<div style="font-size:11px; opacity:0.5; margin-top:2px;">Infos: ${a.digicode}</div>` : ''}
@@ -2223,7 +2244,7 @@
                 <div style="font-size:14px; font-weight:800; margin-bottom:15px; color:var(--accent); text-align:center;">${addr.name}</div>
                 <button class="btn-primary" style="background:var(--card); border:1px solid var(--border); color:#fff; margin-bottom:10px; font-weight:800;" onclick="editAddress('${addr.id}')"><i class="notranslate ph-bold ph-pencil"></i> ÉDITER L'ADRESSE</button>
                 <button class="btn-primary" style="background:var(--card); border:1px solid var(--accent); color:var(--accent); margin-bottom:10px; font-weight:800;" onclick="setAddressDefault('${addr.id}')"><i class="notranslate ph-bold ph-star"></i> ${t('set_default_btn', {default: 'DÉFINIR PAR DÉFAUT'})}</button>
-                <button class="btn-primary" style="background:rgba(30,58,138,0.1); border:1px solid rgba(30,58,138,0.3); color:#1e3a8a; margin-bottom:10px; font-weight:800;" onclick="removeAddress('${addr.id}')"><i class="notranslate ph-bold ph-trash"></i> ${t('delete_btn', {default: 'SUPPRIMER'})}</button>
+                <button class="btn-primary" style="background:rgba(255,143,154,0.1); border:1px solid rgba(255,143,154,0.3); color:#ff8f9a; margin-bottom:10px; font-weight:800;" onclick="removeAddress('${addr.id}')"><i class="notranslate ph-bold ph-trash"></i> ${t('delete_btn', {default: 'SUPPRIMER'})}</button>
                 <button class="btn-primary" style="background:none; border:none; color:#fff; opacity:0.5; margin-top:5px;" onclick="renderAddressModal()">${t('cancel_btn', {default: 'ANNULER'})}</button>
             `;
             openCustomModal('OPTIONS ADRESSE', html);
@@ -2246,8 +2267,8 @@
                 <div style="margin-bottom:14px;">
                     <div style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:1px; opacity:0.5; margin-bottom:8px;">${t('addr_type', "Type d'adresse")}</div>
                     <div class="address-type-carousel" style="display:flex; gap:8px; overflow-x:auto; padding-bottom:6px; -webkit-overflow-scrolling:touch;">
-                        ${presets.map(p => `<div class="addr-chip${addr.name === p ? ' active' : ''}" onclick="selectAddressType('${p}', this, 'edit')" style="flex-shrink:0; padding:10px 18px; border-radius:30px; font-size:13px; font-weight:700; cursor:pointer; border:1.5px solid ${addr.name === p ? 'var(--accent)' : 'var(--border)'}; background:${addr.name === p ? 'rgba(30,58,138,0.15)' : 'rgba(255,255,255,0.04)'}; color:${addr.name === p ? 'var(--accent)' : '#fff'}; transition:all 0.2s;">${p === 'Domicile' ? '🏠' : p === 'Bureau' ? '💼' : p === 'Ami(e)' ? '👥' : '🏨'} ${tPresets[p]}</div>`).join('')}
-                        <div class="addr-chip${!isPreset ? ' active' : ''}" onclick="selectAddressType('Autre', this, 'edit')" style="flex-shrink:0; padding:10px 18px; border-radius:30px; font-size:13px; font-weight:700; cursor:pointer; border:1.5px solid ${!isPreset ? 'var(--accent)' : 'var(--border)'}; background:${!isPreset ? 'rgba(30,58,138,0.15)' : 'rgba(255,255,255,0.04)'}; color:${!isPreset ? 'var(--accent)' : '#fff'}; transition:all 0.2s;">📍 ${tPresets['Autre']}</div>
+                        ${presets.map(p => `<div class="addr-chip${addr.name === p ? ' active' : ''}" onclick="selectAddressType('${p}', this, 'edit')" style="flex-shrink:0; padding:10px 18px; border-radius:30px; font-size:13px; font-weight:700; cursor:pointer; border:1.5px solid ${addr.name === p ? 'var(--accent)' : 'var(--border)'}; background:${addr.name === p ? 'rgba(85,255,120,0.15)' : 'rgba(255,255,255,0.04)'}; color:${addr.name === p ? 'var(--accent)' : '#fff'}; transition:all 0.2s;">${p === 'Domicile' ? '🏠' : p === 'Bureau' ? '💼' : p === 'Ami(e)' ? '👥' : '🏨'} ${tPresets[p]}</div>`).join('')}
+                        <div class="addr-chip${!isPreset ? ' active' : ''}" onclick="selectAddressType('Autre', this, 'edit')" style="flex-shrink:0; padding:10px 18px; border-radius:30px; font-size:13px; font-weight:700; cursor:pointer; border:1.5px solid ${!isPreset ? 'var(--accent)' : 'var(--border)'}; background:${!isPreset ? 'rgba(85,255,120,0.15)' : 'rgba(255,255,255,0.04)'}; color:${!isPreset ? 'var(--accent)' : '#fff'}; transition:all 0.2s;">📍 ${tPresets['Autre']}</div>
                     </div>
                     <input type="hidden" id="edit-addr-type" value="${isPreset ? addr.name : 'Autre'}">
                     <input type="text" id="edit-addr-custom" placeholder="Nom personnalisé" value="${!isPreset ? currentName : ''}" style="width:100%; padding:15px; background:rgba(0,0,0,0.3); border:1px solid var(--border); border-radius:12px; color:#fff; font-family:'Outfit',sans-serif; font-size:14px; margin-top:10px; box-sizing:border-box; display:${!isPreset ? 'block' : 'none'};">
@@ -2256,7 +2277,7 @@
                 <div id="address-suggestions-edit-addr-val" style="display:none; background:var(--card); border:1px solid var(--accent); border-radius:12px; margin-bottom:10px; max-height:150px; overflow-y:auto; box-shadow:0 5px 15px rgba(0,0,0,0.5); text-align:left;"></div>
                 <input type="text" id="edit-addr-digicode" placeholder="Digicode / Instructions" value="${(addr.digicode || '').replace(/"/g, '&quot;')}" style="width:100%; padding:15px; background:rgba(0,0,0,0.3); border:1px solid var(--border); border-radius:12px; color:#fff; font-family:'Outfit', sans-serif; font-size:14px; margin-bottom:20px; box-sizing:border-box;">
                 
-                <button class="btn-primary" style="background:var(--accent); color:#fff;" onclick="saveEditedAddress('${addr.id}')"><i class="notranslate ph-fill ph-floppy-disk"></i> ${t('update_btn', {default: 'METTRE À JOUR'})}</button>
+                <button class="btn-primary" style="background:var(--accent); color:var(--on-accent);" onclick="saveEditedAddress('${addr.id}')"><i class="notranslate ph-fill ph-floppy-disk"></i> ${t('update_btn', {default: 'METTRE À JOUR'})}</button>
                 <button class="btn-primary" style="background:none; border:none; color:#fff; opacity:0.5; margin-top:10px;" onclick="showAddressActions('${addr.id}')"><span data-i18n="back_caps">RETOUR</span></button>
             `;
             openCustomModal('ÉDITER ADRESSE', html);
@@ -2342,7 +2363,7 @@
                 <div style="margin-bottom:14px;">
                     <div style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:1px; opacity:0.5; margin-bottom:8px;">${t('addr_type', "Type d'adresse")}</div>
                     <div class="address-type-carousel" style="display:flex; gap:8px; overflow-x:auto; padding-bottom:6px; -webkit-overflow-scrolling:touch;">
-                        ${presets.map((p, i) => `<div class="addr-chip${i === 0 ? ' active' : ''}" onclick="selectAddressType('${p}', this, 'new')" style="flex-shrink:0; padding:10px 18px; border-radius:30px; font-size:13px; font-weight:700; cursor:pointer; border:1.5px solid ${i === 0 ? 'var(--accent)' : 'var(--border)'}; background:${i === 0 ? 'rgba(30,58,138,0.15)' : 'rgba(255,255,255,0.04)'}; color:${i === 0 ? 'var(--accent)' : '#fff'}; transition:all 0.2s;">${p === 'Domicile' ? '🏠' : p === 'Bureau' ? '💼' : p === 'Ami(e)' ? '👥' : '🏨'} ${tPresets[p]}</div>`).join('')}
+                        ${presets.map((p, i) => `<div class="addr-chip${i === 0 ? ' active' : ''}" onclick="selectAddressType('${p}', this, 'new')" style="flex-shrink:0; padding:10px 18px; border-radius:30px; font-size:13px; font-weight:700; cursor:pointer; border:1.5px solid ${i === 0 ? 'var(--accent)' : 'var(--border)'}; background:${i === 0 ? 'rgba(85,255,120,0.15)' : 'rgba(255,255,255,0.04)'}; color:${i === 0 ? 'var(--accent)' : '#fff'}; transition:all 0.2s;">${p === 'Domicile' ? '🏠' : p === 'Bureau' ? '💼' : p === 'Ami(e)' ? '👥' : '🏨'} ${tPresets[p]}</div>`).join('')}
                         <div class="addr-chip" onclick="selectAddressType('Autre', this, 'new')" style="flex-shrink:0; padding:10px 18px; border-radius:30px; font-size:13px; font-weight:700; cursor:pointer; border:1.5px solid var(--border); background:rgba(255,255,255,0.04); color:#fff; transition:all 0.2s;">📍 ${tPresets['Autre']}</div>
                     </div>
                     <input type="hidden" id="new-addr-type" value="Domicile">
@@ -2352,7 +2373,7 @@
                 <div id="address-suggestions-new-addr-val" style="display:none; background:var(--card); border:1px solid var(--accent); border-radius:12px; margin-bottom:10px; max-height:150px; overflow-y:auto; box-shadow:0 5px 15px rgba(0,0,0,0.5); text-align:left;"></div>
                 <input type="text" id="new-addr-digicode" placeholder="Digicode / Instructions (optionnel)" style="width:100%; padding:15px; background:rgba(0,0,0,0.3); border:1px solid var(--border); border-radius:12px; color:#fff; font-family:'Outfit', sans-serif; font-size:14px; margin-bottom:20px; box-sizing:border-box;">
                 
-                <button class="btn-primary" style="background:var(--accent); color:#fff;" onclick="saveNewAddress()"><i class="notranslate ph-fill ph-floppy-disk"></i> ${t('save_btn', {default: 'ENREGISTRER'})}</button>
+                <button class="btn-primary" style="background:var(--accent); color:var(--on-accent);" onclick="saveNewAddress()"><i class="notranslate ph-fill ph-floppy-disk"></i> ${t('save_btn', {default: 'ENREGISTRER'})}</button>
                 <button class="btn-primary" style="background:none; border:none; color:#fff; opacity:0.5; margin-top:10px;" onclick="renderAddressModal()">${t('cancel_btn', {default: 'ANNULER'})}</button>
             `;
             openCustomModal('NOUVELLE ADRESSE', html);
@@ -2368,7 +2389,7 @@
             });
             chipEl.classList.add('active');
             chipEl.style.borderColor = 'var(--accent)';
-            chipEl.style.background = 'rgba(30,58,138,0.15)';
+            chipEl.style.background = 'rgba(85,255,120,0.15)';
             chipEl.style.color = 'var(--accent)';
             document.getElementById(prefix + '-addr-type').value = val;
             const customInput = document.getElementById(prefix + '-addr-custom');
@@ -2604,7 +2625,7 @@
 
             let html = `
                 <div onclick="openGlobalSupportModal()" style="background:var(--card); border:1px solid var(--border); border-radius:18px; padding:15px; display:flex; gap:15px; align-items:center; cursor:pointer; transition:0.2s;">
-                    <div style="width:48px; height:48px; border-radius:16px; background:linear-gradient(135deg, var(--accent), #0050cc); display:flex; align-items:center; justify-content:center; font-size:24px; color:#fff; flex-shrink:0;">
+                    <div style="width:48px; height:48px; border-radius:16px; background:linear-gradient(135deg, var(--accent), var(--secondary)); display:flex; align-items:center; justify-content:center; font-size:24px; color:var(--on-accent); flex-shrink:0;">
                         <i class="notranslate ph-fill ph-headset"></i>
                     </div>
                     <div style="flex:1; overflow:hidden;">
@@ -2842,7 +2863,7 @@
                     bubble.style = `display:flex; justify-content:flex-start; margin: 8px 0;`;
                     bubble.innerHTML = `
                         <div style="max-width:80%; background:rgba(0,150,255,0.2); border:1px solid rgba(0,150,255,0.5); color:#fff; padding:10px 14px; border-radius:18px 18px 18px 4px; font-size:13px; line-height:1.5;">
-                            <div style="font-size:10px; font-weight:900; color:#0096ff; margin-bottom:4px;">🎧 SUPPORT</div>
+                            <div style="font-size:10px; font-weight:900; color:var(--secondary); margin-bottom:4px;">🎧 SUPPORT</div>
                             ${contentHtml}
                             <div style="font-size:9px; opacity:0.5; margin-top:4px; text-align:left;">${new Date(m.ts).toLocaleTimeString('fr-FR', {hour:'2-digit',minute:'2-digit'})}</div>
                         </div>
@@ -2850,7 +2871,7 @@
                 } else {
                     bubble.style = `display:flex; justify-content:flex-end; margin: 8px 0;`;
                     bubble.innerHTML = `
-                        <div style="max-width:80%; background:var(--accent); color:#fff; padding:10px 14px; border-radius:18px 18px 4px 18px; font-size:13px; line-height:1.5;">
+                        <div style="max-width:80%; background:var(--accent); color:var(--on-accent); padding:10px 14px; border-radius:18px 18px 4px 18px; font-size:13px; line-height:1.5;">
                             ${m.target === 'livreur' ? '<div style="font-size:10px; font-weight:900; color:rgba(255,255,255,0.7); margin-bottom:4px;">Au livreur :</div>' : ''}
                             ${contentHtml}
                             <div style="font-size:9px; opacity:0.5; margin-top:4px; text-align:right;">${new Date(m.ts).toLocaleTimeString('fr-FR', {hour:'2-digit',minute:'2-digit'})}</div>
