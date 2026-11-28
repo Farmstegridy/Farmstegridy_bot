@@ -1,3 +1,4 @@
+const { formatOrderItems } = require('./services/order_display');
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -1769,6 +1770,7 @@ function createServer(port = 8080) {
             }
 
             // On construit la liste textuelle des produits (comme le fait le bot)
+            const { esc } = require('./services/utils');
             const productListStr = items.map(it => `${it.name} (x${it.qty})`).join(', ');
             const totalQty = Math.ceil(items.reduce((acc, it) => acc + (parseFloat(it.qty) || 1), 0));
 
@@ -1857,7 +1859,7 @@ function createServer(port = 8080) {
                 const promoStr = promoCode ? `\n🏷️ Code Promo : <b>${promoCode}</b> (-${appliedPromoDiscount}€)` : '';
                 const adminMsg = `🛒 <b>NOUVELLE COMMANDE (MINI APP)</b>\n\n` +
                                  `👤 Client : ${user?.first_name || userId}\n` +
-                                 `📦 Produits : ${productListStr}\n` +
+                                 `📦 <b>Articles</b>\n${esc(formatOrderItems(orderData))}\n` +
                                  `💰 Total à payer : <b>${total}€</b>` + promoStr + `\n` +
                                  `📍 Adresse : <i>${address}</i>\n` +
                                  `📝 Note : ${note || 'Aucune'}\n\n` +
@@ -1912,6 +1914,7 @@ function createServer(port = 8080) {
                 return {
                     ...o,
                     cart,
+                    items_display: formatOrderItems({ ...o, cart }),
                     chatHistory: activeChatHistory ? activeChatHistory.get(o.id) : null
                 };
             }));
@@ -1926,7 +1929,7 @@ function createServer(port = 8080) {
             const { userId } = req.query;
             const { getLivreurHistory } = require('./services/database');
             const history = await getLivreurHistory(userId);
-            res.json(history);
+            res.json(history.map(order => ({ ...order, items_display: formatOrderItems(order) })));
         } catch (e) {
             res.status(500).json({ error: e.message });
         }
@@ -1948,7 +1951,7 @@ function createServer(port = 8080) {
                         return { ...item, name: tName };
                     }));
                 }
-                return { ...o, cart };
+                return { ...o, cart, items_display: formatOrderItems({ ...o, cart }) };
             }));
             res.json(enriched);
         } catch (e) {

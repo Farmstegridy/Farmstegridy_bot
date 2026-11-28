@@ -1351,8 +1351,6 @@
                     const pr = f.pr;
                     const d = document.createElement('div');
                     d.style = "background:rgba(255,255,255,0.05); padding:15px; border-radius:20px; text-align:center; border:2px solid transparent; cursor:pointer;";
-                    d.onclick = () => { activeOption = { m, pr }; document.querySelectorAll('#p-options div').forEach(o => o.style.borderColor = 'transparent'); d.style.borderColor = '#fff'; };
-                    
                     let qtyLabel = "";
                     if (q % 1 === 0) {
                         qtyLabel = `${q}${activeProduct.unit || 'g'}`;
@@ -1360,9 +1358,11 @@
                         qtyLabel = `${q.toFixed(1).replace('.0','')}${activeProduct.unit || 'g'}`;
                     }
 
+                    const option = { m, pr, label: qtyLabel };
+                    d.onclick = () => { activeOption = option; document.querySelectorAll('#p-options div').forEach(o => o.style.borderColor = 'transparent'); d.style.borderColor = '#fff'; };
                     d.innerHTML = `<div style="font-weight:800; font-size:15px;">${qtyLabel}</div><div style="font-weight:900; color:var(--accent);">${pr.toFixed(0)}€</div>`;
                     cont.appendChild(d);
-                    if (Math.abs(q - uv) < 0.01) { activeOption = { m, pr }; d.style.borderColor = '#fff'; }
+                    if (Math.abs(q - uv) < 0.01) { activeOption = option; d.style.borderColor = '#fff'; }
                 });
             }
 
@@ -1619,8 +1619,10 @@
         function addSelectionToCart() {
             const cid = `${activeProduct.id}_${activeOption.m}`;
             const ex = cart.find(i => i.cid === cid);
-            if (ex) ex.n++;
-            else cart.push({ cid, id: activeProduct.id, name: activeProduct.name, pr: activeOption.pr, m: activeOption.m, label: activeOption.label, unit: activeProduct.unit || 'g', n: 1 });
+            if (ex) {
+                ex.n++;
+                ex.label = activeOption.label;
+            } else cart.push({ cid, id: activeProduct.id, name: activeProduct.name, pr: activeOption.pr, m: activeOption.m, label: activeOption.label, unit: activeProduct.unit || 'g', n: 1 });
             safeSetStorage('stb_cart', cart);
             updateCartUI(); closeSelectionModal(); closeProductModal(); tg.HapticFeedback.notificationOccurred('success');
             
@@ -2054,7 +2056,15 @@
 
                 const orderData = {
                     userId: `telegram_${uid}`,
-                    items: cart.map(i => ({ id: i.id, name: i.name, qty: i.m * i.n, price: i.pr, totalPrice: i.pr * i.n })),
+                    items: cart.map(i => ({
+                        id: i.id,
+                        name: i.name,
+                        qty: i.m * i.n,
+                        price: i.pr,
+                        totalPrice: i.pr * i.n,
+                        orderCount: i.n,
+                        orderFormat: i.label
+                    })),
                     total: Math.max(0, subTotAfterPromo - discount),
                     discount: appliedPromoDiscount + discount,
                     promoCode: appliedPromoCode,

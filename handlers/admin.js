@@ -1,3 +1,4 @@
+const { formatOrderItems } = require('../services/order_display');
 const { Markup } = require('telegraf');
 const { broadcastMessage } = require('../services/broadcast');
 const {
@@ -155,30 +156,8 @@ const adminOrderStatuses = {
     cancelled: '❌ Annulée'
 };
 
-const orderQuantityFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
-
 function adminOrderStatus(status) {
     return Object.hasOwn(adminOrderStatuses, status) ? adminOrderStatuses[status] : '⚪ Statut non renseigné';
-}
-
-function adminOrderItems(order) {
-    const products = order.product_name?.trim();
-    if (!products) return 'Articles non renseignés';
-
-    // Les anciennes commandes stockent les articles dans un seul texte.
-    // Une virgule dans le nom d’un article ne sépare pas deux articles.
-    const lines = products.replace(/(\(x-?\d+(?:[.,]\d+)?\)(?: \[[^\]\r\n]+\])?),[ \t]+/g, '$1\n')
-        .split(/\r?\n/)
-        .map(line => line.trim())
-        .filter(Boolean);
-    const itemQuantity = / \(x(-?\d+(?:[.,]\d+)?)\)( \[[^\]\r\n]+\])?$/;
-    const hasItemQuantities = lines.some(line => itemQuantity.test(line));
-    const formatted = lines.map(line => '• ' + esc(line.replace(itemQuantity, (_, quantity, option = '') => {
-        const amount = orderQuantityFormat.format(Number(quantity.replace(',', '.')));
-        return `${option} × ${amount}`;
-    })));
-    if (hasItemQuantities || order.quantity == null) return formatted.join('\n');
-    return [...formatted, `Quantité enregistrée : ${esc(String(order.quantity))}`].join('\n');
 }
 
 function setupAdminHandlers(bot) {
@@ -553,7 +532,7 @@ function setupAdminHandlers(bot) {
             `<b>Client</b> · ${esc(order.first_name || 'Non renseigné')}${username}`,
             '',
             '<b>🛒 Articles</b>',
-            adminOrderItems(order),
+            esc(formatOrderItems(order)),
             '',
             '<b>📍 Livraison</b>',
             esc(order.address || 'Adresse non renseignée'),

@@ -116,7 +116,8 @@
         .order-address { font-size: 14px; font-weight: 700; margin-bottom: 15px; display: flex; gap: 10px; line-height: 1.4; }
         .order-address span { opacity: 0.5; flex-shrink: 0; }
 
-        .order-items { font-size: 13px; opacity: 0.6; margin-bottom: 20px; padding-left: 20px; border-left: 2px solid var(--accent); line-height: 1.4; }
+        .order-total { font-size: 14px; font-weight: 800; margin-bottom: 16px; }
+        .order-items { white-space: pre-line; overflow-wrap: anywhere; font-size: 13px; opacity: 0.85; margin-bottom: 20px; padding-left: 20px; border-left: 2px solid var(--accent); line-height: 1.4; }
 
         .btn-group { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
         .btn-action {
@@ -443,7 +444,8 @@
                         <div class="order-time">${new Date(o.created_at).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'})}</div>
                     </div>
                     <div class="order-address"><span>📍</span>${o.address}</div>
-                    <div class="order-items">${o.product_name}</div>
+                    <div class="order-items"></div>
+                    <div class="order-total"></div>
                     
                     <div style="font-size:10px; font-weight:900; color:var(--accent); margin-bottom:8px; opacity:0.8; letter-spacing:1px;">APPROCHE CLIENT :</div>
                     <div class="btn-group" style="grid-template-columns: repeat(3, 1fr); gap:6px; margin-bottom:8px;">
@@ -477,6 +479,8 @@
                         <div style="font-size:9px; opacity:0.3; margin-top:6px; text-align:center;">Le client verra ce message sans connaître votre numéro.</div>
                     </div>
                 `;
+                d.querySelector('.order-items').textContent = o.items_display || o.product_name || 'Articles non renseignés';
+                d.querySelector('.order-total').textContent = `Total de la commande : ${o.total_price} €`;
                 cont.appendChild(d);
 
                 if (prevState.isFocused) {
@@ -644,8 +648,10 @@
                         <div class="order-time" style="color:var(--accent); font-weight:900;">${o.total_price}€</div>
                     </div>
                     <div class="order-address"><span>📍</span>${o.address}</div>
+                    <div class="order-items"></div>
                     <button class="btn-action btn-primary btn-full" onclick="takeOrder('${o.id}')">📦 ACCEPTER LA COURSE</button>
                 `;
+                d.querySelector('.order-items').textContent = o.items_display || o.product_name || 'Articles non renseignés';
                 cont.appendChild(d);
             });
         }
@@ -669,8 +675,9 @@
                             <div class="order-time" style="color:#00ff88; font-weight:900; opacity:1;">+${o.total_price}€</div>
                         </div>
                         <div class="order-address" style="opacity:0.7; font-size:12px; margin-bottom:8px;"><span>📍</span>${o.address}</div>
-                        <div class="order-items" style="margin-bottom:0; font-size:12px; opacity:0.5; padding-left:12px; border-left-color:#00ff88;">${o.product_name}</div>
+                        <div class="order-items" style="margin-bottom:0; font-size:12px; opacity:0.5; padding-left:12px; border-left-color:#00ff88;"></div>
                     `;
+                    d.querySelector('.order-items').textContent = o.items_display || o.product_name || 'Articles non renseignés';
                     cont.appendChild(d);
                 });
                 
