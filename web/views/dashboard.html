@@ -2159,6 +2159,7 @@
         }
     </style>
     <script src="/js/translations.js?v=1.1"></script>
+    <script src="/js/support_voice.js"></script>
 </head>
 
 <body>
@@ -8675,7 +8676,7 @@
                     } else {
                         contentHtml = m.text ? `<div>${messageText}</div>` : '';
                         if (m.audio) {
-                            contentHtml += `<audio controls src="${m.audio}" style="height:30px; margin-top:5px; max-width:200px;"></audio>`;
+                            contentHtml += `<audio controls playsinline preload="metadata" src="${m.audio}" style="height:30px; margin-top:5px; max-width:200px;"></audio>`;
                         }
                     }
 
@@ -8701,30 +8702,31 @@
             window._currentReplyUserId = null;
         }
 
-        async function sendAdminReply() {
-            if (!window._currentReplyUserId) return;
+        async function sendAdminReply(audio = null, targetUserId = window._currentReplyUserId) {
+            if (!targetUserId) return;
             const input = document.getElementById('chat-reply-input');
-            const text = input.value.trim();
-            if (!text) return;
+            const text = targetUserId === window._currentReplyUserId ? input.value.trim() : '';
+            if (!text && !audio) return;
 
             try {
                 input.disabled = true;
                 const adminName = "Support"; // Could be dynamically fetched
                 await api('/admin-chat/reply', 'POST', {
-                    targetUserId: window._currentReplyUserId,
-                    text: text,
+                    targetUserId,
+                    text,
+                    audio,
                     adminName: adminName
                 });
-                input.value = '';
+                if (window._currentReplyUserId === targetUserId && input.value.trim() === text) input.value = '';
                 showToast('Réponse envoyée');
                 
                 // Optimistic UI update
-                const chat = window._adminChatsData.find(c => c.userId === window._currentReplyUserId);
+                const chat = window._adminChatsData.find(c => c.userId === targetUserId);
                 if (chat) {
-                    chat.messages.push({ role: 'admin', text: text, ts: Date.now(), from: adminName });
+                    chat.messages.push({ role: 'admin', text, audio, ts: Date.now(), from: adminName });
                     chat.lastMessage = chat.messages[chat.messages.length - 1];
                     chat.unreadCount = 0; // mark as read locally
-                    openChatReplyModal(window._currentReplyUserId); // re-render modal
+                    if (window._currentReplyUserId === targetUserId) openChatReplyModal(targetUserId); // re-render modal
                     filterAdminChats(); // update list
                 }
             } catch (e) {
@@ -8736,7 +8738,6 @@
         }
 
         let adminMediaRecorder;
-        let adminAudioChunks = [];
         let adminIsRecording = false;
 
         async function toggleAdminRecording() {
@@ -8746,38 +8747,38 @@
                 document.getElementById('admin-record-btn').style.background = 'rgba(255,255,255,0.1)';
                 document.getElementById('admin-recording-indicator').style.display = 'none';
             } else {
+                const targetUserId = window._currentReplyUserId;
+                let stream;
                 try {
-                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                    adminMediaRecorder = new MediaRecorder(stream);
-                    adminAudioChunks = [];
-                    adminMediaRecorder.ondataavailable = e => adminAudioChunks.push(e.data);
-                    adminMediaRecorder.onstop = sendAdminAudio;
+                    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    adminMediaRecorder = SupportVoice.recorder(stream);
+                    const recorder = adminMediaRecorder;
+                    const chunks = [];
+                    recorder.ondataavailable = event => chunks.push(event.data);
+                    recorder.onstop = () => {
+                        stream.getTracks().forEach(track => track.stop());
+                        sendAdminAudio(chunks, recorder, targetUserId);
+                    };
                     adminMediaRecorder.start();
                     adminIsRecording = true;
                     document.getElementById('admin-record-btn').style.background = '#ff3b30';
                     document.getElementById('admin-recording-indicator').style.display = 'block';
                 } catch (e) {
+                    stream?.getTracks().forEach(track => track.stop());
                     showToast('Microphone non accessible', 'error');
                 }
             }
         }
 
-        async function sendAdminAudio() {
-            if (!window._currentReplyUserId) return;
-            const audioBlob = new Blob(adminAudioChunks, { type: 'audio/webm' });
-            const formData = new FormData();
-            formData.append('audio', audioBlob, 'record.webm');
-            
+        async function sendAdminAudio(chunks, recorder, targetUserId) {
+            if (!targetUserId) return;
             try {
-                const res = await fetch('/api/admin-chat/upload-audio', { method: 'POST', body: formData });
-                const data = await res.json();
-                if (data.success && data.audioUrl) {
-                    await sendAdminReply(data.audioUrl);
-                } else {
-                    showToast('Erreur upload audio', 'error');
-                }
-            } catch (e) {
-                showToast('Erreur upload audio', 'error');
+                const url = await SupportVoice.upload(chunks, recorder, {
+                    Authorization: `Bearer ${TOKEN}`
+                });
+                await sendAdminReply(url, targetUserId);
+            } catch (error) {
+                showToast(error.message || 'Erreur d’envoi du vocal', 'error');
             }
         }
 

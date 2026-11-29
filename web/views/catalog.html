@@ -251,6 +251,7 @@
         @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
     </style>
     <script src="/js/translations.js?v=1779629206"></script>
+    <script src="/js/support_voice.js"></script>
 </head>
 <body>
     <div class="aurora-bg"></div>
@@ -2803,13 +2804,13 @@
                     </div>
                     <div id="ephemeral-content-${m.id}" style="display:none;">
                         ${m.text ? `<div>${m.text}</div>` : ''}
-                        ${m.audio ? `<audio controls src="${m.audio}" style="height:30px; margin-top:5px; max-width:200px;"></audio>` : ''}
+                        ${m.audio ? `<audio controls playsinline preload="metadata" src="${m.audio}" style="height:30px; margin-top:5px; max-width:200px;"></audio>` : ''}
                         <div style="font-size:10px; color:#ff3b30; margin-top:5px; font-weight:bold;">Disparaît dans <span id="ephemeral-timer-${m.id}">15</span>s...</div>
                     </div>`;
                 } else {
                     contentHtml = m.text ? `<div>${m.text}</div>` : '';
                     if (m.audio) {
-                        contentHtml += `<audio controls src="${m.audio}" style="height:30px; margin-top:5px; max-width:200px;"></audio>`;
+                        contentHtml += `<audio controls playsinline preload="metadata" src="${m.audio}" style="height:30px; margin-top:5px; max-width:200px;"></audio>`;
                     }
                 }
 
@@ -2856,7 +2857,6 @@
         }
 
         let clientMediaRecorder;
-        let clientAudioChunks = [];
         let clientIsRecording = false;
 
         async function toggleClientRecording() {
@@ -2866,35 +2866,36 @@
                 document.getElementById('client-record-btn').style.background = 'rgba(255,255,255,0.1)';
                 document.getElementById('client-recording-indicator').style.display = 'none';
             } else {
+                let stream;
                 try {
-                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                    clientMediaRecorder = new MediaRecorder(stream);
-                    clientAudioChunks = [];
-                    clientMediaRecorder.ondataavailable = e => clientAudioChunks.push(e.data);
-                    clientMediaRecorder.onstop = sendClientAudio;
+                    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    clientMediaRecorder = SupportVoice.recorder(stream);
+                    const recorder = clientMediaRecorder;
+                    const chunks = [];
+                    recorder.ondataavailable = event => chunks.push(event.data);
+                    recorder.onstop = () => {
+                        stream.getTracks().forEach(track => track.stop());
+                        sendClientAudio(chunks, recorder);
+                    };
                     clientMediaRecorder.start();
                     clientIsRecording = true;
                     document.getElementById('client-record-btn').style.background = '#ff3b30';
                     document.getElementById('client-recording-indicator').style.display = 'block';
                 } catch (e) {
+                    stream?.getTracks().forEach(track => track.stop());
                     tg.showAlert('Microphone non accessible. Veuillez autoriser l\'accès dans votre navigateur.');
                 }
             }
         }
 
-        async function sendClientAudio() {
-            const audioBlob = new Blob(clientAudioChunks, { type: 'audio/webm' });
-            const formData = new FormData();
-            formData.append('audio', audioBlob, 'record.webm');
-            
+        async function sendClientAudio(chunks, recorder) {
             try {
-                const res = await fetch('/api/admin-chat/upload-audio', { method: 'POST', body: formData });
-                const data = await res.json();
-                if (data.success && data.audioUrl) {
-                    await sendAdminChatMessage(data.audioUrl);
-                }
-            } catch (e) {
-                tg.showAlert('Erreur lors de l\'envoi de l\'audio.');
+                const url = await SupportVoice.upload(chunks, recorder, {
+                    'X-Telegram-Init-Data': tg.initData || ''
+                });
+                await sendAdminChatMessage(url);
+            } catch (error) {
+                tg.showAlert(error.message || 'Erreur lors de l’envoi du vocal.');
             }
         }
 
@@ -2935,25 +2936,29 @@
             const text = input?.value?.trim();
             if (!text && !audioUrl) return;
             const uid = getTgUser()?.id;
-            const msg = { role: 'client', text: text || '', audio: audioUrl, ts: Date.now() };
-            adminChatMessages.push(msg);
-            safeSetStorage('stb_admin_chat', adminChatMessages);
-            if (input) input.value = '';
-            renderAdminChatMessages();
-            try { tg.HapticFeedback.notificationOccurred('success'); } catch(e){}
+            if (!uid) return tg.showAlert('Rouvrez la Mini App dans Telegram.');
             try {
-                await fetch('/api/admin-chat/send', {
+                const response = await deliveryChatFetch('/api/admin-chat/send', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ 
-                        userId: `telegram_${uid}`, 
+                    body: JSON.stringify({
+                        userId: `telegram_${uid}`,
                         text: text || '',
                         audio: audioUrl,
                         first_name: getTgUser()?.first_name || 'Client Web',
                         username: getTgUser()?.username || ''
                     })
                 });
-            } catch(e) {}
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.error || 'Message non envoyé.');
+                adminChatMessages.push({ role: 'client', text: text || '', audio: audioUrl, ts: Date.now() });
+                safeSetStorage('stb_admin_chat', adminChatMessages);
+                if (input && input.value.trim() === text) input.value = '';
+                renderAdminChatMessages();
+                try { tg.HapticFeedback.notificationOccurred('success'); } catch (_) {}
+            } catch (error) {
+                tg.showAlert(error.message || 'Message non envoyé.');
+            }
         }
 
         async function pollUpdatesSilent() {
