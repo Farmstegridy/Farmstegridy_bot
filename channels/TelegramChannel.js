@@ -37,6 +37,10 @@ class TelegramChannel extends Channel {
         this.token = cleanToken;
         this.bot = null;
         this.messageHandler = null;
+        this.lockOwnerId = null;
+        this._retryTimer = null;
+        this._starting = false;
+        this._lastRenewedAt = 0;
     }
 
     onMessage(handler) {
@@ -117,10 +121,12 @@ class TelegramChannel extends Channel {
     }
 
     async start() {
-        if (this.isActive) {
+        if (this.isActive || this._starting) {
             console.log('[TG] Telegram channel is already active. Skipping start.');
             return;
         }
+        this._starting = true;
+        try {
 
         // --- DISTRIBUTED LOCK ---
         const { claimLock, checkLock } = require('../services/database');
@@ -142,7 +148,7 @@ class TelegramChannel extends Channel {
                 if (expiresAtDate > now) {
                     const expiresAt = new Date(lock.expires).toLocaleTimeString();
                     console.log(`[TG-LOCK] ⚠️ Session busy (Owner: ${lock.owner}, Expires: ${expiresAt}). Retrying in 30s...`);
-                    setTimeout(() => this.start(), 30000);
+                    this._scheduleRetry(30000);
                     return;
                 }
             }
@@ -150,26 +156,31 @@ class TelegramChannel extends Channel {
             // Try to claim
             const claimed = await claimLock(telegramLockId, instanceId);
             if (!claimed) {
-                const isReplicaZero = String(process.env.RAILWAY_REPLICA_INDEX || process.env.RENDER_REPLICA_INDEX || 0) === '0';
-                if (isReplicaZero) {
-                    console.warn(`[TG-LOCK] ⚠️ Lock claim failed (Database restricted or offline). Starting bot in fallback mode on Replica 0.`);
-                } else {
-                    console.log(`[TG-LOCK] ❌ Claim failed. Retrying in 30s...`);
-                    setTimeout(() => this.start(), 30000);
-                    return;
-                }
+                console.warn('[TG-LOCK] Lock not acquired. Telegram polling will NOT start.');
+                this._scheduleRetry(30000);
+                return;
             }
+            this.lockOwnerId = instanceId;
+            this._lastRenewedAt = Date.now();
 
             console.log(`[TG-LOCK] 🎉 Lock obtained by ${instanceId}. launching bot...`);
             
             // Launch bot via heartbeat
             if (this.heartbeatInterval) clearInterval(this.heartbeatInterval);
             this.heartbeatInterval = setInterval(async () => {
-                await claimLock(telegramLockId, instanceId);
-            }, 45000); // refresh every 45s (lock TTL is 60s)
+                const renewed = await claimLock(telegramLockId, instanceId);
+                if (renewed) {
+                    this._lastRenewedAt = Date.now();
+                } else if (Date.now() - this._lastRenewedAt >= 110000) {
+                    // Fail closed: never keep polling after losing the lease.
+                    console.error('[TG-LOCK] Lease renewal lost. Stopping Telegram polling.');
+                    await this.stop();
+                    this._scheduleRetry(30000);
+                }
+            }, 30000); // 30s heartbeat, 120s lease
         } catch (err) {
             console.error('[TG-LOCK] Error during lock sequence:', err);
-            setTimeout(() => this.start(), 30000);
+            this._scheduleRetry(30000);
             return;
         }
 
@@ -185,25 +196,21 @@ class TelegramChannel extends Channel {
         const launch = async (retryCount = 0) => {
             try {
                 this.isActive = true;
-                // Launch the bot. We use Promise.race to detect early startup errors (like 409 conflict)
-                // without hanging the start() sequence indefinitely.
-                await Promise.race([
-                    this.bot.launch(launchOptions).then(() => {
-                        console.log('✅ [TG] Bot arrêté.');
-                        this.isActive = false;
-                    }),
-                    new Promise((resolve) => {
-                        setTimeout(() => {
-                            resolve();
-                        }, 5000);
-                    })
-                ]);
-                console.log('✅ [TG] Bot lancé avec succès !');
+                // On Telegraf v4.16.3, launch() stays pending during long polling.
+                // The callback confirms startup; awaiting the promise catches polling errors.
+                await this.bot.launch(launchOptions, () => {
+                    console.log('✅ [TG] Polling Telegram démarré.');
+                });
+                if (this.isActive) {
+                    console.warn('[TG] Polling terminated unexpectedly. Reacquiring lease.');
+                    await this.stop();
+                    this._scheduleRetry(30000);
+                }
             } catch (err) {
-                this.isActive = false;
-                if (err.message && err.message.includes('409') && retryCount < 5) {
-                    console.warn(`⚠️ [TG] Conflit 409 (déjà une instance). Tentative ${retryCount + 1}/5 dans 15s...`);
-                    setTimeout(() => launch(retryCount + 1), 15000);
+                await this.stop();
+                if (err.message && err.message.includes('409')) {
+                    console.warn('[TG] Conflit 409. Polling stopped; retrying lock acquisition in 30s.');
+                    this._scheduleRetry(30000);
                 } else {
                     console.error('❌ [TG] Erreur fatale au lancement:', err.message || err);
                     if (this.heartbeatInterval) {
@@ -218,15 +225,45 @@ class TelegramChannel extends Channel {
         // On marque isActive true temporairement pour le registry, 
         // ou on laisse le launch s'en occuper. Ici on dit qu'il est "initialisé".
         console.log('  Telegram channel initialized and launching in background...');
+        } finally {
+            this._starting = false;
+        }
+    }
+
+    _scheduleRetry(delayMs = 30000) {
+        if (this._retryTimer) return;
+        this._retryTimer = setTimeout(() => {
+            this._retryTimer = null;
+            this.start().catch(e => console.error('[TG-LOCK] Retry failed:', e.message));
+        }, delayMs);
     }
 
     async stop() {
-        if (this.bot) this.bot.stop('SIGTERM');
+        if (this._retryTimer) {
+            clearTimeout(this._retryTimer);
+            this._retryTimer = null;
+        }
         if (this.heartbeatInterval) {
             clearInterval(this.heartbeatInterval);
             this.heartbeatInterval = null;
         }
+        try {
+            if (this.bot && this.isActive) this.bot.stop('SIGTERM');
+        } catch (e) {
+            console.warn('[TG-LOCK] Could not stop Telegram polling:', e.message);
+        }
         this.isActive = false;
+        const owner = this.lockOwnerId;
+        this.lockOwnerId = null;
+        if (owner) {
+            try {
+                const { releaseLock } = require('../services/database');
+                // Conditional release only: never delete a newer replica's lease.
+                await releaseLock('tg_lock', owner);
+            } catch (e) {
+                console.warn('[TG-LOCK] Conditional release failed:', e.message);
+            }
+        }
     }
 
     async sendMessage(chatId, text, options = {}) {

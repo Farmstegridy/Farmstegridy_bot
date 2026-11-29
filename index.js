@@ -9,6 +9,8 @@ const path = require('path');
 const IS_RAILWAY = process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID;
 const IS_RENDER = !!process.env.RENDER_EXTERNAL_URL;
 
+let telegramChannelForShutdown = null;
+
 async function bootstrap() {
     try {
         // Chargement dynamique de .env.railway si présent (en priorité)
@@ -73,6 +75,7 @@ async function bootstrap() {
         let telegramChannel = null;
         if (tgToken) {
             telegramChannel = new TelegramChannel(tgToken);
+            telegramChannelForShutdown = telegramChannel;
             dispatcher.registerChannel('telegram', telegramChannel);
             server.setBotInstance(telegramChannel.bot); // Permet au dashboard d'envoyer des messages
         } else {
@@ -211,14 +214,12 @@ bootstrap();
 
 // Shutdown handling — libère le verrou TG avant de s'arrêter
 process.on('SIGTERM', async () => {
-    console.log('SIGTERM received. Releasing TG lock and shutting down...');
+    console.log('SIGTERM received. Stopping Telegram and releasing only this instance lock...');
     try {
-        const { createClient } = require('@supabase/supabase-js');
-        const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
-        await supabase.from('bot_stats').update({ tg_lock_owner: null, tg_lock_expires: null }).eq('id', 1);
-        console.log('[TG-LOCK] 🔓 Lock released on SIGTERM.');
+        if (telegramChannelForShutdown) await telegramChannelForShutdown.stop();
+        console.log('[TG-LOCK] Conditional shutdown completed.');
     } catch (e) {
-        console.warn('[TG-LOCK] Could not release lock on SIGTERM:', e.message);
+        console.warn('[TG-LOCK] Shutdown failed:', e.message);
     }
     process.exit(0);
 });
