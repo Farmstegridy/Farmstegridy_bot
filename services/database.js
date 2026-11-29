@@ -127,42 +127,43 @@ async function init() {
 
 // --- LOCKING ---
 
-async function claimLock(resourceName, ownerId, ttlMs = 60000) {
+async function claimLock(resourceName, ownerId, ttlMs = 120000) {
     const expires = new Date(Date.now() + ttlMs).toISOString();
     const now = new Date().toISOString();
-    
     try {
-        const { error } = await supabase
+        // PostgREST UPDATE without select() can succeed even when zero rows match.
+        // Confirm the row was really acquired before starting Telegram polling.
+        const { data, error } = await supabase
             .from(COL_STATS)
-            .update({ 
-                tg_lock_owner: ownerId, 
-                tg_lock_expires: expires 
-            })
+            .update({ tg_lock_owner: ownerId, tg_lock_expires: expires })
             .eq('id', 1)
-            .or(`tg_lock_owner.is.null,tg_lock_expires.lt.${now},tg_lock_owner.eq.${ownerId}`);
-
+            .or('tg_lock_owner.is.null,tg_lock_expires.lt.' + now + ',tg_lock_owner.eq.' + ownerId)
+            .select('id')
+            .maybeSingle();
         if (error) {
-            if (error.message.includes('column') && (process.env.RAILWAY_REPLICA_COUNT || 1) <= 1) {
-                // Suppress console.warn to avoid log spam on single replicas
-                return true; 
-            }
             console.error('[TG-LOCK] claimLock Error:', error.message);
+            return false;
+        }
+        if (!data) {
+            console.warn('[TG-LOCK] Lock occupied or statistics row missing.');
             return false;
         }
         return true;
     } catch (e) {
-        console.error(`[TG-LOCK] claimLock Error:`, e.message);
+        console.error('[TG-LOCK] claimLock Error:', e.message);
         return false;
     }
 }
 
 async function checkLock(resourceName, ownerId) {
-    const { data } = await supabase.from(COL_STATS).select('tg_lock_owner, tg_lock_expires').eq('id', 1).single();
+    const { data, error } = await supabase
+        .from(COL_STATS)
+        .select('tg_lock_owner, tg_lock_expires')
+        .eq('id', 1)
+        .maybeSingle();
+    if (error) throw error; // Never treat a network failure as a free lock.
     if (!data) return null;
-    return {
-        owner: data.tg_lock_owner,
-        expires: data.tg_lock_expires
-    };
+    return { owner: data.tg_lock_owner, expires: data.tg_lock_expires };
 }
 
 async function releaseLock(resourceName, ownerId) {
