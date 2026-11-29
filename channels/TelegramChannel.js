@@ -196,22 +196,11 @@ class TelegramChannel extends Channel {
         const launch = async (retryCount = 0) => {
             try {
                 this.isActive = true;
-                // Launch the bot. We use Promise.race to detect early startup errors (like 409 conflict)
-                // without hanging the start() sequence indefinitely.
-                await Promise.race([
-                    this.bot.launch(launchOptions).then(() => {
-                        console.log('✅ [TG] Bot arrêté.');
-                        this.isActive = false;
-                    }),
-                    new Promise((resolve) => {
-                        setTimeout(() => {
-                            resolve();
-                        }, 5000);
-                    })
-                ]);
+                // Telegraf launch() resolves once polling has started, not when the bot stops.
+                // Await the actual launch result: a 5s race incorrectly reported success.
+                await this.bot.launch(launchOptions);
                 console.log('✅ [TG] Bot lancé avec succès !');
             } catch (err) {
-                this.isActive = false;
                 await this.stop();
                 if (err.message && err.message.includes('409')) {
                     console.warn('[TG] Conflit 409. Polling stopped; retrying lock acquisition in 30s.');
