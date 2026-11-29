@@ -196,10 +196,16 @@ class TelegramChannel extends Channel {
         const launch = async (retryCount = 0) => {
             try {
                 this.isActive = true;
-                // Telegraf launch() resolves once polling has started, not when the bot stops.
-                // Await the actual launch result: a 5s race incorrectly reported success.
-                await this.bot.launch(launchOptions);
-                console.log('✅ [TG] Bot lancé avec succès !');
+                // On Telegraf v4.16.3, launch() stays pending during long polling.
+                // The callback confirms startup; awaiting the promise catches polling errors.
+                await this.bot.launch(launchOptions, () => {
+                    console.log('✅ [TG] Polling Telegram démarré.');
+                });
+                if (this.isActive) {
+                    console.warn('[TG] Polling terminated unexpectedly. Reacquiring lease.');
+                    await this.stop();
+                    this._scheduleRetry(30000);
+                }
             } catch (err) {
                 await this.stop();
                 if (err.message && err.message.includes('409')) {
