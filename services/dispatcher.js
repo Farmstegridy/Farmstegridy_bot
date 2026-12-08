@@ -273,6 +273,15 @@ class Dispatcher {
                     if (tgBot) return tgBot.telegram.setChatMenuButton(cid || userId, menuButton).catch(() => {});
                     return true;
                 },
+                getChatMember: async (chatId, memberId) => {
+                    const client = (channel.type === 'telegram' && channel.getBotInstance)
+                        ? channel.getBotInstance()?.telegram
+                        : null;
+                    if (!client || typeof client.getChatMember !== 'function') {
+                        throw new Error('Telegram getChatMember unavailable');
+                    }
+                    return client.getChatMember(String(chatId).trim(), memberId);
+                },
                 getFileLink: async (fileId) => {
                     const tgCh = registry.query('telegram');
                     const tgBot = tgCh?.getBotInstance?.();
