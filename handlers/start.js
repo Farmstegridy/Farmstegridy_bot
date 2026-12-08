@@ -25,7 +25,7 @@ async function checkSubscription(bot, ctx, settings) {
     if (!settings.force_subscribe || !settings.force_subscribe_channel_id) return true;
 
     try {
-        const member = await ctx.telegram.getChatMember(settings.force_subscribe_channel_id, ctx.from.id);
+        const member = await ctx.telegram.getChatMember(String(settings.force_subscribe_channel_id).trim(), ctx.from.id);
         const status = member.status;
         return ['creator', 'administrator', 'member'].includes(status);
     } catch (e) {
