@@ -114,7 +114,13 @@
         .order-time { font-size: 12px; opacity: 0.4; font-weight: 700; }
 
         .order-address { font-size: 14px; font-weight: 700; margin-bottom: 15px; display: flex; gap: 10px; line-height: 1.4; }
-        .order-address span { opacity: 0.5; flex-shrink: 0; }
+        .order-address span[aria-hidden] { opacity: 0.5; flex-shrink: 0; }
+        .delivery-address { min-width: 0; overflow-wrap: anywhere; }
+        .delivery-slot { font-size: 13px; margin-bottom: 9px; }
+        .delivery-items-heading { font-size: 13px; font-weight: 800; margin: 14px 0 7px; }
+        .delivery-more { font-size: 13px; margin: 10px 0; }
+        .delivery-more summary { padding: 5px 0; cursor: pointer; }
+        .delivery-feedback { min-height: 20px; color: var(--accent); font-size: 12px; margin: 6px 0; }
 
         .order-total { font-size: 14px; font-weight: 800; margin-bottom: 16px; }
         .order-items { white-space: pre-line; overflow-wrap: anywhere; font-size: 13px; opacity: 0.85; margin-bottom: 20px; padding-left: 20px; border-left: 2px solid var(--accent); line-height: 1.4; }
@@ -414,7 +420,8 @@
                     stateMap[oid] = {
                         isOpen: mod.style.display === 'block',
                         text: inp.value,
-                        isFocused: document.activeElement === inp
+                        isFocused: document.activeElement === inp,
+                        moreOpen: d.querySelector('.delivery-more')?.open
                     };
                 }
             });
@@ -453,27 +460,34 @@
                         <div class="order-id">#${o.id.slice(-5)}</div>
                         <div class="order-time">${new Date(o.created_at).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'})}</div>
                     </div>
-                    <div class="order-address"><span>📍</span>${o.address}</div>
+                    <div class="order-address"><span aria-hidden="true">📍</span><span class="delivery-address"></span></div>
+                    <div class="delivery-slot"></div>
                     <div class="order-total"></div>
+                    <button type="button" class="btn-action btn-secondary btn-full" data-delivery-nav>🗺 Itinéraire</button>
+                    <div class="delivery-items-heading">Articles de la commande</div>
                     <div class="order-items"></div>
-                    
-                    <div style="font-size:10px; font-weight:900; color:var(--accent); margin-bottom:8px; opacity:0.8; letter-spacing:1px;">APPROCHE CLIENT :</div>
-                    <div class="btn-group" style="grid-template-columns: repeat(3, 1fr); gap:6px; margin-bottom:8px;">
-                        <button class="btn-action btn-secondary" style="height:36px; font-size:11px;" onclick="notifyEta('${o.id}', '1h')">⏰ -1h</button>
-                        <button class="btn-action btn-secondary" style="height:36px; font-size:11px;" onclick="notifyEta('${o.id}', '30m')">⏳ 30m</button>
-                        <button class="btn-action btn-secondary" style="height:36px; font-size:11px;" onclick="notifyEta('${o.id}', '10m')">⏳ 10m</button>
+
+                    <div class="delivery-items-heading">Prévenir le client</div>
+                    <div class="btn-group">
+                        <button type="button" class="btn-action btn-secondary" data-delivery-eta="10m">⏱ J’arrive dans 10 min</button>
+                        <button type="button" class="btn-action btn-secondary" data-delivery-eta="here">📍 Je suis arrivé</button>
+                        <button type="button" class="btn-action btn-secondary" data-delivery-question="code" ${count >= (o.chatLimit || 15) ? 'disabled' : ''}>🔑 Demander le code</button>
+                        <button type="button" class="btn-action btn-secondary" data-delivery-question="meeting" ${count >= (o.chatLimit || 15) ? 'disabled' : ''}>📍 Point de rendez-vous</button>
                     </div>
-                    <div class="btn-group" style="margin-bottom:15px;">
-                        <button class="btn-action btn-secondary" onclick="notifyEta('${o.id}', '5m')">⚡ 5 MIN</button>
-                        <button class="btn-action btn-secondary" onclick="notifyEta('${o.id}', 'here')">📍 ARRIVÉ</button>
+                    <details class="delivery-more" ${prevState.moreOpen ? 'open' : ''}>
+                        <summary>Autres délais</summary>
+                        <div class="btn-group">
+                            <button type="button" class="btn-action btn-secondary" data-delivery-eta="1h">Moins d’1 h</button>
+                            <button type="button" class="btn-action btn-secondary" data-delivery-eta="30m">30 min</button>
+                            <button type="button" class="btn-action btn-secondary" data-delivery-eta="5m">5 min</button>
+                        </div>
+                    </details>
+                    <div class="delivery-feedback" role="status"></div>
+                    <div class="btn-group" style="margin-bottom:10px;">
+                        <button class="btn-action btn-secondary btn-full" onclick="toggleChatModule('${o.id}')">💬 Conversation (${count}/${o.chatLimit || 15})</button>
+                        <button class="btn-action btn-primary btn-full" onclick="updateStatus('${o.id}', 'delivered')">✅ MARQUER LIVRÉ</button>
                     </div>
 
-                    <div class="btn-group" style="margin-bottom:10px;">
-                        <button class="btn-action btn-primary btn-full" onclick="updateStatus('${o.id}', 'delivered')">✅ MARQUER LIVRÉ</button>
-                        <button class="btn-action btn-secondary" onclick="openNav('${o.address}')">🗺 NAVIGUER</button>
-                        <button class="btn-action btn-secondary" onclick="toggleChatModule('${o.id}')">💬 CHAT (${count}/${o.chatLimit || 15})</button>
-                    </div>
-                    
                     <div class="btn-group" style="grid-template-columns:1fr 1fr; gap:10px;">
                         <button class="btn-action btn-secondary" style="height:38px; font-size:11px; color:#ffaa00; border-color:rgba(255,170,0,0.2);" onclick="updateStatus('${o.id}', 'abandoned')">⚠️ REMETTRE</button>
                         <button class="btn-action btn-secondary" style="height:38px; font-size:11px; color:#ff4444; border-color:rgba(255,68,68,0.2);" onclick="updateStatus('${o.id}', 'cancelled')">🚩 ANNULER</button>
@@ -489,6 +503,19 @@
                         <div style="font-size:9px; opacity:0.3; margin-top:6px; text-align:center;">Le client verra ce message sans connaître votre numéro.</div>
                     </div>
                 `;
+                d.querySelector('.delivery-address').textContent = o.address || 'Adresse non renseignée';
+                d.querySelector('.delivery-slot').textContent = o.scheduled_at
+                    ? `Créneau : ${o.scheduled_at}` : 'Dès que possible';
+                const nav = d.querySelector('[data-delivery-nav]');
+                nav.disabled = !o.address;
+                nav.addEventListener('click', () => openNav(o.address));
+                for (const button of d.querySelectorAll('[data-delivery-eta], [data-delivery-question]')) {
+                    const eta = button.dataset.deliveryEta;
+                    button.addEventListener('click', () => sendDeliveryUpdate(o.id,
+                        eta ? { timeCode: eta } : { quickMessage: button.dataset.deliveryQuestion }
+                    ));
+                }
+                d.querySelector('.delivery-feedback').textContent = deliveryFeedback.get(o.id) || '';
                 d.querySelector('.order-items').textContent = o.items_display || o.product_name || 'Articles non renseignés';
                 d.querySelector('.order-total').textContent = o.payment_display || `Total de la commande : ${o.total_price} €`;
                 cont.appendChild(d);
@@ -746,26 +773,29 @@
             });
         }
 
-        async function notifyEta(id, timeCode) {
-            const timeLabels = { 
-                '1h': "dans moins d'1h",
-                '30m': "dans 30 minutes",
-                '10m': "dans 10 minutes",
-                '5m': "dans 5 minutes", 
-                'here': "Arrivé sur place" 
-            };
-            tg.showConfirm(`Informer le client : ${timeLabels[timeCode]} ?`, async (ok) => {
-                if (!ok) return;
-                try {
-                    await fetch('/api/livreur/notify-eta', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ userId: `telegram_${tg.initDataUnsafe.user.id}`, orderId: id, timeCode })
-                    });
-                    try { tg.HapticFeedback.notificationOccurred('success'); } catch(e){}
-                    tg.showAlert("Notification d'approche envoyée au client avec succès !");
-                } catch(e){}
-            });
+        const deliveryUpdatesInFlight = new Set();
+        const deliveryFeedback = new Map();
+
+        async function sendDeliveryUpdate(id, update) {
+            if (deliveryUpdatesInFlight.has(id)) return;
+            deliveryUpdatesInFlight.add(id);
+            try {
+                const route = update.timeCode ? 'notify-eta' : 'send-chat-message';
+                const res = await deliveryChatFetch(`/api/livreur/${route}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ orderId: id, ...update })
+                });
+                const result = await res.json();
+                if (!res.ok || !result.success) throw new Error(result.error || 'Le message n’a pas été envoyé.');
+                deliveryFeedback.set(id, 'Client prévenu ✓');
+                try { tg.HapticFeedback?.notificationOccurred('success'); } catch (_) {}
+            } catch (error) {
+                tg.showAlert(error.message || 'Impossible de prévenir le client.');
+            } finally {
+                deliveryUpdatesInFlight.delete(id);
+                refreshOrders();
+            }
         }
 
         function openNav(addr) {

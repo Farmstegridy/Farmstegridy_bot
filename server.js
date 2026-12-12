@@ -1,5 +1,8 @@
 const { voiceFormat } = require('./services/support_voice');
-const { DELIVERY_CHAT_LIMIT, deliveryChatRole, anonymousChatText } = require('./services/delivery_chat');
+const {
+    DELIVERY_CHAT_LIMIT, deliveryChatRole, anonymousChatText,
+    QUICK_DELIVERY_MESSAGES, DELIVERY_ETA_MESSAGES, sendDeliveryChatText, sendDeliveryEta
+} = require('./services/delivery_chat');
 const { formatOrderItems, formatDeliveryPayment } = require('./services/order_display');
 const express = require('express');
 const cors = require('cors');
@@ -2065,46 +2068,23 @@ function createServer(port = 8080) {
         }
     });
 
-    app.post('/api/livreur/notify-eta', async (req, res) => {
+    app.post('/api/livreur/notify-eta', authenticateDeliveryChat, async (req, res) => {
         try {
-            const { userId, orderId, timeCode } = req.body;
-            const { getOrder, getAppSettings, getUser } = require('./services/database');
-            const { sendTelegramMessage, notifyAdmins } = require('./services/notifications');
-            const { Markup } = require('telegraf');
-            const bot = getBotInstance();
-
-            const order = await getOrder(orderId);
-            if (!order) return res.status(404).json({ error: 'Commande introuvable' });
-
-            let timeText = "";
-            if (timeCode === '1h') timeText = "⏰ dans - d'1h";
-            else if (timeCode === '30m') timeText = "⏳ dans 30 min";
-            else if (timeCode === '10m') timeText = "⏳ dans 10 min";
-            else if (timeCode === '5m') timeText = "⚡ dans 5 min";
-            else if (timeCode === 'here') timeText = "📍 Suis arrivé, descends";
-
-            const livreurUser = await getUser(userId);
-            const livreurName = livreurUser?.first_name || 'Votre livreur';
-
-            await sendTelegramMessage(order.user_id,
-                `🔔 <b>Mise à jour Livraison #${orderId.slice(-5)}</b>\n\n` +
-                `Votre livreur vous informe qu'il arrive : <b>${timeText}</b>\n\n` +
-                `<i>Restez joignable !</i>`,
-                {
-                    ...Markup.inlineKeyboard([
-                        [Markup.button.callback('💬 Répondre au livreur', `chat_livreur_${orderId}`)],
-                        [Markup.button.callback('◀️ Menu principal', 'main_menu')]
-                    ])
-                }
-            );
-
-            if (bot) {
-                notifyAdmins(bot, `⏳ <b>ETA ENVOYÉ (MINI APP)</b>\n\n🆔 Commande : <code>#${orderId.slice(-5)}</code>\n👤 Livreur : ${livreurName}\n🕒 ETA : ${timeText}`).catch(() => {});
+            const { orderId, timeCode } = req.body || {};
+            if (typeof orderId !== 'string' || typeof timeCode !== 'string' || !Object.hasOwn(DELIVERY_ETA_MESSAGES, timeCode)) {
+                return res.status(400).json({ error: 'Indication d’arrivée invalide.' });
             }
-
-            res.json({ success: true });
-        } catch (e) {
-            res.status(500).json({ error: e.message });
+            const { getOrder } = require('./services/database');
+            const order = await getOrder(orderId);
+            if (deliveryChatRole(order, req.deliveryChatUserId) !== 'livreur') {
+                return res.status(403).json({ error: 'Cette action est réservée au livreur de la commande en cours.' });
+            }
+            if (!(await sendDeliveryEta(getBotInstance(), order, DELIVERY_ETA_MESSAGES[timeCode]))) {
+                return res.status(502).json({ error: 'La notification Telegram n’a pas été remise.' });
+            }
+            return res.json({ success: true });
+        } catch (_) {
+            return res.status(500).json({ error: 'Impossible d’informer le client pour le moment.' });
         }
     });
 
@@ -2158,47 +2138,26 @@ function createServer(port = 8080) {
     function relayDeliveryChat(expectedRole) {
         return async (req, res) => {
             try {
-                const { orderId, text } = req.body || {};
-                if (typeof orderId !== 'string' || typeof text !== 'string' || !text.trim() || text.length > 1500) {
+                const { orderId, text, quickMessage } = req.body || {};
+                let message = text;
+                if (quickMessage !== undefined) {
+                    if (expectedRole !== 'livreur' || typeof quickMessage !== 'string' || !Object.hasOwn(QUICK_DELIVERY_MESSAGES, quickMessage)) {
+                        return res.status(400).json({ error: 'Message rapide invalide.' });
+                    }
+                    message = QUICK_DELIVERY_MESSAGES[quickMessage];
+                }
+                if (typeof orderId !== 'string' || typeof message !== 'string' || !message.trim() || message.length > 1500) {
                     return res.status(400).json({ error: 'Saisissez un message de 1 à 1 500 caractères.' });
                 }
-                const { getOrder, incrementChatCount, appendChatHistory, _userCache } = require('./services/database');
-                const { sendTelegramMessage, notifyAdmins } = require('./services/notifications');
-                const { esc } = require('./services/utils');
-                const { Markup } = require('telegraf');
+
+                const { getOrder } = require('./services/database');
                 const order = await getOrder(orderId);
                 if (deliveryChatRole(order, req.deliveryChatUserId) !== expectedRole) {
                     return res.status(403).json({ error: 'Cette conversation est réservée au client et au livreur de la commande en cours.' });
                 }
-                if ((Number(order.chat_count) || 0) >= DELIVERY_CHAT_LIMIT) {
-                    return res.status(400).json({ error: `Limite d’échanges atteinte (${DELIVERY_CHAT_LIMIT}/${DELIVERY_CHAT_LIMIT}).` });
-                }
-
-                const fromDriver = expectedRole === 'livreur';
-                const message = anonymousChatText(text.trim());
-                const count = await incrementChatCount(order);
-                if (count === null) return res.status(409).json({ error: 'La conversation a changé. Actualisez avant de réessayer.' });
-                const shortId = esc(orderId.slice(-5));
-                const target = fromDriver ? order.user_id : order.livreur_id;
-                const buttons = count < DELIVERY_CHAT_LIMIT ? [[Markup.button.callback('💬 Répondre', `chat_livreur_${orderId}`)]] : [];
-                const sent = await sendTelegramMessage(target,
-                    `💬 <b>Message du ${expectedRole} · Commande #${shortId}</b>\n\n${esc(message)}`,
-                    Markup.inlineKeyboard(buttons)
-                );
-
-                const saved = await appendChatHistory(order.user_id, {
-                    role: expectedRole, target: fromDriver ? 'client' : 'livreur', text: message, orderId
-                });
-                if (saved) _userCache?.delete(`telegram_${String(order.user_id).replace(/^telegram_/, '')}`);
-                if (getBotInstance()) {
-                    notifyAdmins(getBotInstance(), `💬 <b>Chat de livraison #${shortId}</b>\n${expectedRole} : ${esc(message)}`).catch(() => {});
-                }
-                if (!sent) {
-                    return res.status(502).json({ error: saved
-                        ? 'Message enregistré. La notification Telegram n’a pas été remise.'
-                        : 'La notification Telegram n’a pas été remise.' });
-                }
-                return res.json({ success: true, chatHistory: { lastMessage: message, senderRole: expectedRole, count } });
+                const result = await sendDeliveryChatText(getBotInstance(), order, expectedRole, message);
+                if (result.error) return res.status(result.status).json({ error: result.error });
+                return res.json({ success: true, chatHistory: result.chatHistory });
             } catch (_) {
                 return res.status(500).json({ error: 'La messagerie est momentanément indisponible.' });
             }
