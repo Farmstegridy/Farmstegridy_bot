@@ -2,7 +2,7 @@ const {
     DELIVERY_CHAT_LIMIT, deliveryChatRole, anonymousChatText,
     QUICK_DELIVERY_MESSAGES, DELIVERY_ETA_MESSAGES, sendDeliveryChatText, sendDeliveryEta
 } = require('../services/delivery_chat');
-const { formatOrderItems, formatDeliveryPayment } = require('../services/order_display');
+const { formatOrderItems, formatDeliveryPayment, deliveryWazeUrl } = require('../services/order_display');
 const { Markup } = require('telegraf');
 const {
     getProducts, createOrder, getUser, setLivreurStatus,
@@ -96,6 +96,11 @@ async function initOrderState() {
         awaitingPaymentProof.load()
     ]);
     console.log('[State] Tous les états order_system chargés');
+}
+
+function deliveryAddressLink(address, wazeUrl) {
+    const label = esc(address || 'Non renseignée');
+    return wazeUrl ? `<a href="${esc(wazeUrl)}">${label}</a>` : label;
 }
 
 function setupOrderSystem(bot) {
@@ -1840,10 +1845,11 @@ function setupOrderSystem(bot) {
         });
 
         console.log(`[TakeOrder] Notifying driver ${ctx.from.id} for #${orderId}`);
+        const wazeUrl = deliveryWazeUrl(order.address);
         await safeEdit(ctx,
             `${settings.ui_icon_success} <b>Commande #${orderId.slice(-5)} acceptée !</b>\n\n` +
             `🛒 <b>Articles</b>\n${esc(formatOrderItems(order))}\n\n` +
-            `📍 Adresse : <code>${order.address}</code>\n` +
+            `📍 Adresse : ${deliveryAddressLink(order.address, wazeUrl)}\n` +
             (order.scheduled_at ? `🕒 <b>PRÉVU POUR : ${order.scheduled_at}</b>\n\n` : `🕒 Dès que possible\n\n`) +
             `💰 <b>${esc(formatDeliveryPayment(order))}</b>\n\n` +
             `💡 <i>Pensez à partager votre position en direct pour notifier le client de votre arrivée.</i>\n\n` +
@@ -1851,8 +1857,7 @@ function setupOrderSystem(bot) {
             {
                 parse_mode: 'HTML',
                 ...Markup.inlineKeyboard([
-                    ...(order.address ? [[Markup.button.url('🗺 Itinéraire',
-                        `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.address)}`)]] : []),
+                    ...(wazeUrl ? [[Markup.button.url('🗺 Itinéraire Waze', wazeUrl)]] : []),
                     [Markup.button.callback('⏱ J’arrive dans 10 min', `notify_${orderId}_10m`), Markup.button.callback('📍 Je suis arrivé', `notify_${orderId}_here`)],
                     [Markup.button.callback('🔑 Demander le code', `dq_code_${orderId}`), Markup.button.callback('📍 Point de rendez-vous', `dq_meeting_${orderId}`)],
                     [Markup.button.callback('⏰ Moins d’1 h', `notify_${orderId}_1h`), Markup.button.callback(settings.btn_notify_30min || '⏳ 30 min', `notify_${orderId}_30m`), Markup.button.callback('⚡ 5 min', `notify_${orderId}_5m`)],
@@ -2746,8 +2751,9 @@ function setupOrderSystem(bot) {
             return ctx.reply('Cette fiche est réservée au livreur assigné.');
         }
 
+        const wazeUrl = deliveryWazeUrl(order.address);
         const detailText = `📦 <b>Détails livraison #${esc(orderId.slice(-5))}</b>\n\n` +
-            `📍 Adresse : <code>${esc(order.address || 'Non renseignée')}</code>\n` +
+            `📍 Adresse : ${deliveryAddressLink(order.address, wazeUrl)}\n` +
             `🕒 ${order.scheduled_at ? 'Créneau : ' + esc(order.scheduled_at) : 'Dès que possible'}\n` +
             `💰 <b>${esc(formatDeliveryPayment(order))}</b>\n\n` +
             `🛒 <b>Articles de la commande</b>\n${esc(formatOrderItems(order))}`;
@@ -2756,8 +2762,7 @@ function setupOrderSystem(bot) {
             {
                 parse_mode: 'HTML',
                 ...Markup.inlineKeyboard([
-                    ...(order.address ? [[Markup.button.url('🗺 Itinéraire',
-                        `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.address)}`)]] : []),
+                    ...(wazeUrl ? [[Markup.button.url('🗺 Itinéraire Waze', wazeUrl)]] : []),
                     [Markup.button.callback('⏱ J’arrive dans 10 min', `notify_${orderId}_10m`), Markup.button.callback('📍 Je suis arrivé', `notify_${orderId}_here`)],
                     [Markup.button.callback('🔑 Demander le code', `dq_code_${orderId}`), Markup.button.callback('📍 Point de rendez-vous', `dq_meeting_${orderId}`)],
                     [Markup.button.callback('⏰ Moins d’1 h', `notify_${orderId}_1h`), Markup.button.callback(settings.btn_notify_30min || '⏳ 30 min', `notify_${orderId}_30m`), Markup.button.callback('⚡ 5 min', `notify_${orderId}_5m`)],

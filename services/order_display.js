@@ -69,4 +69,15 @@ function formatDeliveryPayment(order) {
     return `Total de la commande : ${total}`;
 }
 
-module.exports = { formatOrderItems, formatDeliveryPayment };
+function deliveryWazeUrl(address) {
+    if (typeof address !== 'string') return null;
+    const destination = address.split(/\s+\(Note:/i, 1)[0].trim();
+    if (!destination) return null;
+
+    const url = new URL('https://waze.com/ul');
+    url.searchParams.set('q', destination);
+    url.searchParams.set('navigate', 'yes');
+    return url.href;
+}
+
+module.exports = { formatOrderItems, formatDeliveryPayment, deliveryWazeUrl };

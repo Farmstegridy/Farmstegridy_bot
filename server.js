@@ -3,7 +3,7 @@ const {
     DELIVERY_CHAT_LIMIT, deliveryChatRole, anonymousChatText,
     QUICK_DELIVERY_MESSAGES, DELIVERY_ETA_MESSAGES, sendDeliveryChatText, sendDeliveryEta
 } = require('./services/delivery_chat');
-const { formatOrderItems, formatDeliveryPayment } = require('./services/order_display');
+const { formatOrderItems, formatDeliveryPayment, deliveryWazeUrl } = require('./services/order_display');
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -1936,6 +1936,7 @@ function createServer(port = 8080) {
                     cart,
                     items_display: formatOrderItems({ ...o, cart }),
                     payment_display: formatDeliveryPayment(o),
+                    navigation_url: deliveryWazeUrl(o.address),
                     chatLimit: DELIVERY_CHAT_LIMIT,
                     chatHistory: last ? { lastMessage: anonymousChatText(last.text || last.message), senderRole: last.role, count: Number(o.chat_count) || 0 } : null
                 };
