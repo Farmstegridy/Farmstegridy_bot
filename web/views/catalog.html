@@ -8,6 +8,7 @@
     <meta name="theme-color" content="#080b09">
     <title>Farmstegridy</title>
     <link rel="icon" href="/public/img/logo.png">
+    <link rel="preload" as="script" href="https://telegram.org/js/telegram-web-app.js">
     <script>
         window.addEventListener('error', function(e) {
             var err = e.error ? e.error.stack : e.message;
@@ -269,6 +270,29 @@
     </div>
 
     <script>
+        let catalogShellSignaled = false;
+
+        function revealCatalogShell() {
+            if (catalogShellSignaled) return;
+            try {
+                if (window.Telegram?.WebApp?.ready) {
+                    window.Telegram.WebApp.ready();
+                } else if (window.TelegramWebviewProxy?.postEvent) {
+                    // Même signal que le SDK Telegram, disponible dans l’application native.
+                    window.TelegramWebviewProxy.postEvent('web_app_ready', JSON.stringify(''));
+                } else if (window.external?.notify) {
+                    window.external.notify(JSON.stringify({ eventType: 'web_app_ready', eventData: '' }));
+                } else {
+                    return;
+                }
+                catalogShellSignaled = true;
+            } catch (_) {
+                // Le SDK peut reprendre le relais lorsqu’il est chargé.
+            }
+        }
+
+        revealCatalogShell();
+
         // Ce secours s’installe avant les scripts réseau, même si leur chargement se bloque.
         function showCatalogLoadingError(message) {
             document.getElementById('catalog-loading-status').textContent = message;
@@ -574,6 +598,7 @@
     </div>
 
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script>revealCatalogShell();</script>
     <script src="/js/translations.js?v=1779629206"></script>
     <script>
         if (typeof window.t !== 'function') {
@@ -626,7 +651,7 @@
             };
         };
         try { tg.expand(); } catch(e) {}
-        try { tg.ready(); } catch(e) {}
+        revealCatalogShell();
 
         // Wrappers sécurisés pour fonctionner hors Telegram
         const origShowAlert = tg.showAlert;
