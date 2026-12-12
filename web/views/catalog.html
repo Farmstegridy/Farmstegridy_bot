@@ -11,15 +11,14 @@
     <script>
         window.addEventListener('error', function(e) {
             var err = e.error ? e.error.stack : e.message;
-            fetch('/api/log-error', { method: 'POST', headers: {'Content-Type':'application/json', 'ngrok-skip-browser-warning': '69420'}, body: JSON.stringify({error: err, type: 'error', ua: navigator.userAgent}) });
+            fetch('/api/log-error', { method: 'POST', headers: {'Content-Type':'application/json', 'ngrok-skip-browser-warning': '69420'}, body: JSON.stringify({error: err, type: 'error', ua: navigator.userAgent}) }).catch(() => {});
         });
         window.addEventListener('unhandledrejection', function(e) {
-            fetch('/api/log-error', { method: 'POST', headers: {'Content-Type':'application/json', 'ngrok-skip-browser-warning': '69420'}, body: JSON.stringify({error: e.reason ? (e.reason.stack || e.reason) : 'Unknown', type: 'promise', ua: navigator.userAgent}) });
+            fetch('/api/log-error', { method: 'POST', headers: {'Content-Type':'application/json', 'ngrok-skip-browser-warning': '69420'}, body: JSON.stringify({error: e.reason ? (e.reason.stack || e.reason) : 'Unknown', type: 'promise', ua: navigator.userAgent}) }).catch(() => {});
         });
     </script>
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="https://unpkg.com/@phosphor-icons/web"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <script async src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <style>
         :root {
             --bg: #080b09;
@@ -245,13 +244,15 @@
         
         #loading-screen { position: fixed; inset: 0; background: #000; z-index: 20000; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: 0.5s; }
         .loader-bar { width: 120px; height: 2px; background: rgba(255,255,255,0.05); border-radius: 10px; margin-top: 20px; overflow: hidden; }
+        #catalog-loading-status { color: #fff; margin-top: 18px; padding: 0 24px; text-align: center; }
+        #catalog-retry { width: auto; padding: 0 20px; margin-top: 16px; }
+        #catalog-retry[hidden], #loading-screen[hidden] { display: none; }
         .loader-fill { height: 100%; background: var(--accent); width: 0%; transition: 0.5s; }
 
         .empty-state { text-align: center; padding: 60px 20px; opacity: 0.4; font-weight: 700; font-size: 14px; }
         @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
     </style>
-    <script src="/js/translations.js?v=1779629206"></script>
-    <script src="/js/support_voice.js"></script>
+    <script defer src="/js/support_voice.js"></script>
 </head>
 <body>
     <div class="aurora-bg"></div>
@@ -263,9 +264,23 @@
             </div>
         </div>
         <div class="loader-bar"><div class="loader-fill" id="loader-fill"></div></div>
+        <p id="catalog-loading-status" role="status">Chargement du catalogue…</p>
+        <button type="button" id="catalog-retry" class="btn-primary" hidden>Réessayer</button>
     </div>
 
     <script>
+        // Ce secours s’installe avant les scripts réseau, même si leur chargement se bloque.
+        function showCatalogLoadingError(message) {
+            document.getElementById('catalog-loading-status').textContent = message;
+            document.getElementById('catalog-retry').hidden = false;
+        }
+
+        const catalogWatchdog = setTimeout(() => {
+            showCatalogLoadingError('Le chargement prend plus de temps que prévu.');
+        }, 10000);
+
+        document.getElementById('catalog-retry').addEventListener('click', () => window.location.reload());
+
         document.addEventListener("DOMContentLoaded", () => {
             const bust = "?v=" + Date.now();
             document.querySelectorAll('.app-dynamic-logo').forEach(img => {
@@ -558,7 +573,18 @@
         <div style="padding:20px;" id="cmodal-content"></div>
     </div>
 
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="/js/translations.js?v=1779629206"></script>
     <script>
+        if (typeof window.t !== 'function') {
+            window.t = (key, fallback = {}, vars = {}) => {
+                const values = typeof fallback === 'string' ? vars : fallback;
+                const label = typeof fallback === 'string' ? fallback : fallback.default;
+                return Object.entries(values).reduce((text, [name, value]) =>
+                    text.split(`{${name}}`).join(value), label || key);
+            };
+        }
+
         const originalFetch = window.fetch;
         window.fetch = function() {
             let resource = arguments[0];
@@ -574,16 +600,24 @@
             return originalFetch.call(window, resource, config);
         };
 
-        const tg = window.Telegram.WebApp;
+        const tg = window.Telegram?.WebApp || {
+            platform: 'unknown',
+            HapticFeedback: {}
+        };
         
         window.getTgUser = function() {
             if (tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) {
                 return tg.initDataUnsafe.user;
             }
-            let webUid = localStorage.getItem('stb_web_uid');
-            if (!webUid) {
-                webUid = Math.floor(Math.random() * 1000000000).toString();
-                localStorage.setItem('stb_web_uid', webUid);
+            let webUid;
+            try {
+                webUid = localStorage.getItem('stb_web_uid');
+                if (!webUid) {
+                    webUid = Math.floor(Math.random() * 1000000000).toString();
+                    localStorage.setItem('stb_web_uid', webUid);
+                }
+            } catch (_) {
+                return null;
             }
             return {
                 id: webUid,
@@ -746,66 +780,83 @@
             return normalize(catA) === normalize(catB);
         }
 
-        async function init() {
-            if(typeof initTranslations==="function") initTranslations();
-            setLoader(30);
-            fetch('/api/log-error', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({error: 'Init Started', type: 'debug'}) }).catch(e=>{});
+        let catalogReady = false;
+
+        async function loadCatalogJson(request) {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 8000);
             try {
+                const response = await request(controller.signal);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                return await response.json();
+            } finally {
+                clearTimeout(timeout);
+            }
+        }
+
+        async function init() {
+            try {
+                if (!window.Telegram?.WebApp) {
+                    throw new Error('Telegram Web App unavailable');
+                }
+                if (typeof initTranslations === 'function') initTranslations();
+                setLoader(30);
+
                 const uid = getTgUser()?.id;
-                const [pRes, uRes, newsRes, ordersRes] = await Promise.all([
-                    fetch(`/api/products?lang=${window.currentLang || 'fr'}`),
-                    uid ? deliveryChatFetch(`/api/user-info?userId=telegram_${uid}&t=${Date.now()}`) : Promise.resolve(null),
-                    fetch(`/api/news?lang=${window.currentLang || 'fr'}`),
-                    uid ? deliveryChatFetch(`/api/user-orders?userId=telegram_${uid}&lang=${window.currentLang || 'fr'}`) : Promise.resolve(null)
-                ]);
-                setLoader(80);
-                allProducts = await pRes.json();
-                allCategories = [t('all_cat', {default: 'TOUT'}), t('favorites_cat', {default: 'FAVORIS ❤️'}), ...new Set(allProducts.map(p => p.category).filter(c => c))];
-                
-                if (uRes && uRes.ok) {
-                    userInfo = await uRes.json();
-                    
-                    if (userInfo && userInfo.mini_app_logo) {
-                        updateAppLogo(userInfo.mini_app_logo);
-                    }
-                    if (userInfo && userInfo.chat_history) {
+                const lang = encodeURIComponent(window.currentLang || 'fr');
+                const profile = uid ? loadCatalogJson(signal =>
+                    deliveryChatFetch(`/api/user-info?userId=telegram_${uid}&t=${Date.now()}`, { signal }))
+                    .catch(() => null) : Promise.resolve(null);
+                const orders = uid ? loadCatalogJson(signal =>
+                    deliveryChatFetch(`/api/user-orders?userId=telegram_${uid}&lang=${lang}`, { signal }))
+                    .catch(() => []) : Promise.resolve([]);
+                const news = loadCatalogJson(signal => fetch(`/api/news?lang=${lang}`, { signal })).catch(() => []);
+
+                const products = await loadCatalogJson(signal => fetch(`/api/products?lang=${lang}`, { signal }));
+                if (!Array.isArray(products)) throw new Error('Réponse catalogue invalide');
+                allProducts = products;
+                allCategories = [t('all_cat', { default: 'TOUT' }), t('favorites_cat', { default: 'FAVORIS ❤️' }),
+                    ...new Set(allProducts.map(product => product.category).filter(Boolean))];
+                renderShop();
+                if (typeof renderBots === 'function') renderBots();
+                catalogReady = true;
+                clearTimeout(catalogWatchdog);
+                document.getElementById('loading-screen').hidden = true;
+
+                profile.then(data => {
+                    if (!data || typeof data !== 'object') return;
+                    userInfo = data;
+                    if (userInfo.mini_app_logo) updateAppLogo(userInfo.mini_app_logo);
+                    if (userInfo.private_contact_url) window.privateContactUrl = userInfo.private_contact_url;
+                    if (Array.isArray(userInfo.chat_history)) {
                         adminChatMessages = userInfo.chat_history;
                         safeSetStorage('stb_admin_chat', adminChatMessages);
-                        if (userInfo.private_contact_url) {
-                            window.privateContactUrl = userInfo.private_contact_url;
-                        }
-                        const chatPage = document.getElementById('page-chat');
-                        if (chatPage && chatPage.style.display === 'block') {
-                            loadSupportChat();
-                        }
+                        if (document.getElementById('page-chat')?.style.display === 'block') loadSupportChat();
                     }
-                }
-                
-                // Set the profile name directly from Telegram context
-                const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
-                if (tgUser && (tgUser.username || tgUser.first_name)) {
-                    const nameToDisplay = tgUser.username || tgUser.first_name;
-                    const pname = document.getElementById('profile-name');
-                    if (pname) pname.innerText = nameToDisplay;
-                    const pinit = document.getElementById('profile-initial');
-                    if (pinit) pinit.innerText = nameToDisplay.charAt(0).toUpperCase();
-                }
+                    updateProfileUI();
+                }).catch(() => {});
+                orders.then(data => { if (Array.isArray(data)) userOrdersCache = data; });
+                news.then(data => {
+                    if (!Array.isArray(data)) return;
+                    allNews = data;
+                    renderNews(allNews);
+                }).catch(() => {});
 
-                if (ordersRes && ordersRes.ok) {
-                    userOrdersCache = await ordersRes.json();
-                } else {
-                    userOrdersCache = [];
+                const tgUser = window.Telegram.WebApp.initDataUnsafe?.user;
+                const profileName = tgUser?.username || tgUser?.first_name;
+                if (profileName) {
+                    document.getElementById('profile-name').textContent = profileName;
+                    document.getElementById('profile-initial').textContent = profileName.charAt(0).toUpperCase();
                 }
-                
-                allNews = await newsRes.json();
-                renderNews(allNews);
-
-                renderShop();
-            if(typeof renderBots==="function") renderBots();
-                updateProfileUI();
-                setLoader(100);
-                setTimeout(() => { document.getElementById('loading-screen').style.opacity = '0'; setTimeout(() => document.getElementById('loading-screen').style.display='none', 500); }, 300);
-            } catch (e) { fetch("/api/log-error", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({error: "INIT ERROR: " + e.message + " | " + e.stack, type: "error"}) }).catch(()=>{}); tg.showAlert(t("msg_erreur_r_seau", "Erreur réseau")); }
+            } catch (error) {
+                clearTimeout(catalogWatchdog);
+                if (!catalogReady) showCatalogLoadingError('Le catalogue n’a pas pu se charger. Réessayez.');
+                fetch('/api/log-error', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ error: `CATALOG INIT: ${error.message}`, type: 'error' })
+                }).catch(() => {});
+            }
         }
 
         function renderNews(news) {
@@ -1017,7 +1068,7 @@
                     badgeHtml = `<div style="position:absolute; top:10px; left:10px; background:#ffaa00; color:#000; font-size:10px; font-weight:900; padding:4px 8px; border-radius:8px; box-shadow:0 4px 10px rgba(255,170,0,0.5); animation: pulse 2s infinite;">${t('badge_hurry', {default: 'VITE! PLUS QUE {qty}', qty: getAvailableQuantity(p)})}</div>`;
                 }
 
-                let mediaHtml = `<img src="${img}" class="card-img" onerror="this.onerror=null;this.src='/public/img/logo.png'" onclick="openProductModal('${p.id}')">`;
+                let mediaHtml = `<img src="${img}" class="card-img" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/public/img/logo.png'" onclick="openProductModal('${p.id}')">`;
                 if (img.match(/\.(mp4|webm|mov)$/i)) {
                     mediaHtml = `<video src="${img}#t=0.1" preload="metadata" playsinline muted class="card-img" style="object-fit:cover; pointer-events:none;"></video>`;
                 }
@@ -3061,6 +3112,7 @@
 
         init();
         setInterval(() => {
+            if (!catalogReady) return;
             if (document.getElementById('page-orders')?.style.display === 'block') loadOrders();
             pollUpdatesSilent();
         }, 15000);
