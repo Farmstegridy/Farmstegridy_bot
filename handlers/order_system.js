@@ -1,5 +1,8 @@
-const { DELIVERY_CHAT_LIMIT, deliveryChatRole, anonymousChatText } = require('../services/delivery_chat');
-const { formatOrderItems, formatDeliveryPayment } = require('../services/order_display');
+const {
+    DELIVERY_CHAT_LIMIT, deliveryChatRole, anonymousChatText,
+    QUICK_DELIVERY_MESSAGES, DELIVERY_ETA_MESSAGES, sendDeliveryChatText, sendDeliveryEta
+} = require('../services/delivery_chat');
+const { formatOrderItems, formatDeliveryPayment, deliveryWazeUrl } = require('../services/order_display');
 const { Markup } = require('telegraf');
 const {
     getProducts, createOrder, getUser, setLivreurStatus,
@@ -93,6 +96,11 @@ async function initOrderState() {
         awaitingPaymentProof.load()
     ]);
     console.log('[State] Tous les états order_system chargés');
+}
+
+function deliveryAddressLink(address, wazeUrl) {
+    const label = esc(address || 'Non renseignée');
+    return wazeUrl ? `<a href="${esc(wazeUrl)}">${label}</a>` : label;
 }
 
 function setupOrderSystem(bot) {
@@ -1837,10 +1845,11 @@ function setupOrderSystem(bot) {
         });
 
         console.log(`[TakeOrder] Notifying driver ${ctx.from.id} for #${orderId}`);
+        const wazeUrl = deliveryWazeUrl(order.address);
         await safeEdit(ctx,
             `${settings.ui_icon_success} <b>Commande #${orderId.slice(-5)} acceptée !</b>\n\n` +
             `🛒 <b>Articles</b>\n${esc(formatOrderItems(order))}\n\n` +
-            `📍 Adresse : <code>${order.address}</code>\n` +
+            `📍 Adresse : ${deliveryAddressLink(order.address, wazeUrl)}\n` +
             (order.scheduled_at ? `🕒 <b>PRÉVU POUR : ${order.scheduled_at}</b>\n\n` : `🕒 Dès que possible\n\n`) +
             `💰 <b>${esc(formatDeliveryPayment(order))}</b>\n\n` +
             `💡 <i>Pensez à partager votre position en direct pour notifier le client de votre arrivée.</i>\n\n` +
@@ -1848,9 +1857,10 @@ function setupOrderSystem(bot) {
             {
                 parse_mode: 'HTML',
                 ...Markup.inlineKeyboard([
-                    [Markup.button.callback('⏰ Arrivée -1h', `notify_${orderId}_1h`)],
-                    [Markup.button.callback(settings.btn_notify_30min || '⏳ 30 min', `notify_${orderId}_30m`), Markup.button.callback(settings.btn_notify_10min || '⏳ 10 min', `notify_${orderId}_10m`)],
-                    [Markup.button.callback('⚡ 5 min', `notify_${orderId}_5m`), Markup.button.callback('📍 Arrivé', `notify_${orderId}_here`)],
+                    ...(wazeUrl ? [[Markup.button.url('🗺 Itinéraire Waze', wazeUrl)]] : []),
+                    [Markup.button.callback('⏱ J’arrive dans 10 min', `notify_${orderId}_10m`), Markup.button.callback('📍 Je suis arrivé', `notify_${orderId}_here`)],
+                    [Markup.button.callback('🔑 Demander le code', `dq_code_${orderId}`), Markup.button.callback('📍 Point de rendez-vous', `dq_meeting_${orderId}`)],
+                    [Markup.button.callback('⏰ Moins d’1 h', `notify_${orderId}_1h`), Markup.button.callback(settings.btn_notify_30min || '⏳ 30 min', `notify_${orderId}_30m`), Markup.button.callback('⚡ 5 min', `notify_${orderId}_5m`)],
                     [Markup.button.callback('⚠️ Signaler un RETARD', `delay_report_${orderId}`)],
                     [Markup.button.callback(`${settings.ui_icon_success} MARQUER COMME LIVRÉE`, `finish_${orderId}`)],
                     [Markup.button.callback('◀️ Retour Menu Livreur', 'livreur_menu')]
@@ -1880,35 +1890,28 @@ function setupOrderSystem(bot) {
         await notifyAdmins(bot, `🚗 <b>COMMANDE ACCEPTÉE</b>\n\n🆔 Commande : <code>#${orderId.slice(-5)}</code>\n👤 Livreur : ${ctx.from.first_name}\n📦 Produit : ${order.product_name}\n📍 Adresse : ${order.address}\n💰 Total : ${order.total_price}€`);
     });
 
-    bot.action(/^notify_(.+)_(.+)$/, async (ctx) => {
-        await ctx.answerCbQuery(t(ctx, 'msg_notification_envoy_e', "Notification envoyée ✅"));
-        const orderId = ctx.match[1];
-        const timeCode = ctx.match[2];
+    bot.action(/^notify_(.+)_(1h|30m|10m|5m|here)$/, async (ctx) => {
+        const [, orderId, timeCode] = ctx.match;
         const order = await getOrder(orderId);
-        if (!order) return;
+        if (deliveryChatRole(order, `${ctx.platform}_${ctx.from.id}`) !== 'livreur') {
+            return ctx.answerCbQuery('Action réservée au livreur assigné.');
+        }
+        const sent = await sendDeliveryEta(bot, order, DELIVERY_ETA_MESSAGES[timeCode]);
+        return ctx.answerCbQuery(sent ? 'Client prévenu ✅' : 'La notification Telegram n’a pas été remise.');
+    });
 
-        let timeText = "";
-        if (timeCode === '1h') timeText = "⏰ dans - d'1h";
-        else if (timeCode === '30m') timeText = "⏳ dans 30 min";
-        else if (timeCode === '10m') timeText = "⏳ dans 10 min";
-        else if (timeCode === '5m') timeText = "⚡ dans 5 min";
-        else if (timeCode === 'here') timeText = "📍 Suis arrivé, descends";
-
-        await sendTelegramMessage(order.user_id,
-            `🔔 <b>Mise à jour Livraison #${orderId.slice(-5)}</b>\n\n` +
-            `Votre livreur vous informe qu'il arrive : <b>${timeText}</b>\n\n` +
-            `<i>Restez joignable !</i>`,
-            {
-                ...Markup.inlineKeyboard([
-                    [Markup.button.callback('💬 Répondre au livreur', `chat_livreur_${orderId}`)],
-                    [Markup.button.callback('◀️ Menu principal', 'main_menu')]
-                ])
-            }
-        );
-
-        // Relayer à l'admin
-        const settings = await getAppSettings();
-        await notifyAdmins(bot, `⏳ <b>ETA ENVOYÉ</b>\n\n🆔 Commande : <code>#${orderId.slice(-5)}</code>\n👤 Livreur : ${ctx.from.first_name}\n🕒 ETA : ${timeText}`);
+    bot.action(/^dq_(code|meeting)_(.+)$/, async (ctx) => {
+        const [, key, orderId] = ctx.match;
+        const order = await getOrder(orderId);
+        if (deliveryChatRole(order, `${ctx.platform}_${ctx.from.id}`) !== 'livreur') {
+            return ctx.answerCbQuery('Action réservée au livreur assigné.');
+        }
+        try {
+            const result = await sendDeliveryChatText(bot, order, 'livreur', QUICK_DELIVERY_MESSAGES[key]);
+            return ctx.answerCbQuery(result.error || 'Message envoyé ✅');
+        } catch (_) {
+            return ctx.answerCbQuery('Impossible d’envoyer le message pour le moment.');
+        }
     });
 
     bot.action(/^delay_report_(.+)$/, async (ctx) => {
@@ -2744,26 +2747,25 @@ function setupOrderSystem(bot) {
         const order = await getOrder(orderId);
         if (!order) return safeEdit(ctx, settings.msg_order_not_found || '❌ Commande non trouvée.', Markup.inlineKeyboard([[Markup.button.callback(settings.btn_back_generic || '◀️ Retour', 'main_menu')]]));
 
-        // settings already defined above
-        let detailText = `📦 <b>Détails Livraison #${orderId.slice(-5)}</b>\n\n` +
-            `📍 Adresse : <code>${order.address}</code>\n` +
-            `💰 <b>${esc(formatDeliveryPayment(order))}</b>\n\n` +
-            `🛒 <b>Articles</b>\n${esc(formatOrderItems(order))}\n\n`;
-
-        if (order.scheduled_at) {
-            detailText = `🗓 <b>LIVRAISON PLANIFIÉE</b>\n` +
-                `🕒 Prévu pour : <b>${order.scheduled_at}</b>\n\n` + detailText;
-        } else {
-            detailText = `🚀 <b>LIVRAISON IMMÉDIATE (ASAP)</b>\n\n` + detailText;
+        if (deliveryChatRole(order, `${ctx.platform}_${ctx.from.id}`) !== 'livreur') {
+            return ctx.reply('Cette fiche est réservée au livreur assigné.');
         }
 
-        await safeEdit(ctx, detailText + `Utilisez les boutons ci-dessous pour avancer :`,
+        const wazeUrl = deliveryWazeUrl(order.address);
+        const detailText = `📦 <b>Détails livraison #${esc(orderId.slice(-5))}</b>\n\n` +
+            `📍 Adresse : ${deliveryAddressLink(order.address, wazeUrl)}\n` +
+            `🕒 ${order.scheduled_at ? 'Créneau : ' + esc(order.scheduled_at) : 'Dès que possible'}\n` +
+            `💰 <b>${esc(formatDeliveryPayment(order))}</b>\n\n` +
+            `🛒 <b>Articles de la commande</b>\n${esc(formatOrderItems(order))}`;
+
+        await safeEdit(ctx, detailText,
             {
                 parse_mode: 'HTML',
                 ...Markup.inlineKeyboard([
-                    [Markup.button.callback('⏰ Arrivée -1h', `notify_${orderId}_1h`)],
-                    [Markup.button.callback(settings.btn_notify_30min || '⏳ 30 min', `notify_${orderId}_30m`), Markup.button.callback(settings.btn_notify_10min || '⏳ 10 min', `notify_${orderId}_10m`)],
-                    [Markup.button.callback('⚡ 5 min', `notify_${orderId}_5m`), Markup.button.callback('📍 Arrivé', `notify_${orderId}_here`)],
+                    ...(wazeUrl ? [[Markup.button.url('🗺 Itinéraire Waze', wazeUrl)]] : []),
+                    [Markup.button.callback('⏱ J’arrive dans 10 min', `notify_${orderId}_10m`), Markup.button.callback('📍 Je suis arrivé', `notify_${orderId}_here`)],
+                    [Markup.button.callback('🔑 Demander le code', `dq_code_${orderId}`), Markup.button.callback('📍 Point de rendez-vous', `dq_meeting_${orderId}`)],
+                    [Markup.button.callback('⏰ Moins d’1 h', `notify_${orderId}_1h`), Markup.button.callback(settings.btn_notify_30min || '⏳ 30 min', `notify_${orderId}_30m`), Markup.button.callback('⚡ 5 min', `notify_${orderId}_5m`)],
                     [Markup.button.callback('💬 Parler au client', `chat_livreur_${orderId}`)],
                     [Markup.button.callback(`${settings.ui_icon_success} MARQUER COMME LIVRÉE`, `finish_${orderId}`)],
                     [Markup.button.callback(settings.btn_abandon_delivery || '❌ Abandonner la livraison', `abandon_${orderId}`)],
